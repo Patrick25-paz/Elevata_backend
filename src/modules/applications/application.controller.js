@@ -69,26 +69,35 @@ const parseApplicationNotes = (rawNotes) => {
   };
 };
 
-const calculateFinancialMetrics = (data, requestedAmount, requestedTerm) => {
+// Interest rate the publisher advertised on the opportunity (stored in metadata).
+const getPublishedRate = (opportunity) => {
+  const meta = opportunity?.metadata && typeof opportunity.metadata === 'object' ? opportunity.metadata : {};
+  const rate = Number(meta.loanRate);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+};
+
+const calculateFinancialMetrics = (data, requestedAmount, requestedTerm, publishedRate = null) => {
   const principal = Number(data.approvedAmount ?? requestedAmount ?? 5000000);
-  const rate = Number(data.interestRate ?? 12);
+  const rate = Number(data.interestRate ?? publishedRate ?? 12);
   const term = Number(data.termMonths ?? requestedTerm ?? 12);
 
+  // Flat (simple) interest charged on the full principal for the whole term.
+  // Always derived from principal/rate/term so a change of terms by the
+  // banker is reflected immediately (stored totals are never trusted).
   const interestTotal = Math.round(principal * (rate / 100) * (term / 12));
   const totalPayable = Math.round(principal + interestTotal);
   const monthlyInstallment = Math.round(totalPayable / (term || 1));
 
   const totalPaid = Number(data.totalPaid ?? 0);
-  const remainingBalance = data.remainingBalance !== undefined && data.remainingBalance !== null
-    ? Math.max(0, Number(data.remainingBalance))
-    : Math.max(0, totalPayable - totalPaid);
+  const remainingBalance = Math.max(0, totalPayable - totalPaid);
 
   return {
     approvedAmount: principal,
     interestRate: rate,
     termMonths: term,
-    monthlyInstallment: Number(data.monthlyInstallment) || monthlyInstallment,
-    totalPayable: Number(data.totalPayable) || totalPayable,
+    interestTotal,
+    monthlyInstallment,
+    totalPayable,
     totalPaid,
     remainingBalance
   };
@@ -103,7 +112,8 @@ const serializeApplication = (application) => {
     financialInfo = calculateFinancialMetrics(
       parsed,
       application.requestedAmount,
-      application.termMonths
+      application.termMonths,
+      getPublishedRate(application.opportunity)
     );
   } else {
     financialInfo = {
@@ -152,6 +162,7 @@ const serializeApplication = (application) => {
 
     approvedAmount: financialInfo.approvedAmount,
     interestRate: financialInfo.interestRate,
+    interestTotal: financialInfo.interestTotal ?? null,
     monthlyInstallment: financialInfo.monthlyInstallment,
     totalPayable: financialInfo.totalPayable,
     totalPaid: financialInfo.totalPaid,
@@ -378,7 +389,8 @@ class ApplicationController {
           monthlyInstallment: monthlyInstallment !== undefined ? Number(monthlyInstallment) : notesMeta.monthlyInstallment
         },
         existing.requestedAmount,
-        existing.termMonths
+        existing.termMonths,
+        getPublishedRate(existing.opportunity)
       );
 
       notesMeta.approvedAmount = financial.approvedAmount;
@@ -458,7 +470,7 @@ class ApplicationController {
     }
 
     const notesMeta = parseApplicationNotes(existing.notes);
-    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths);
+    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths, getPublishedRate(existing.opportunity));
 
     const paymentAmount = Number(amount);
     const newTotalPaid = financial.totalPaid + paymentAmount;
@@ -551,7 +563,7 @@ class ApplicationController {
     }
 
     const notesMeta = parseApplicationNotes(existing.notes);
-    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths);
+    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths, getPublishedRate(existing.opportunity));
 
     const amount = Number(disbursedAmount) || financial.approvedAmount;
     notesMeta.disbursed = true;

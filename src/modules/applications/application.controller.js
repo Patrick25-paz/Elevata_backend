@@ -25,7 +25,18 @@ const removeUploadedFiles = async (files = []) => {
   await Promise.all(files.filter((file) => file.path).map((file) => fs.unlink(file.path).catch(() => undefined)));
 };
 
-<<<<<<< HEAD
+const normalizeApplicationStatus = (status) => {
+  const value = (status || '').toString().trim();
+  if (!value) return 'Under Review';
+  const lower = value.toLowerCase();
+  if (['submitted', 'pending', 'under review', 'under_review', 'in progress', 'review'].includes(lower)) return 'Under Review';
+  if (['approved'].includes(lower)) return 'Approved';
+  if (lower === 'disbursed') return 'Disbursed';
+  if (['completed', 'repaid'].includes(lower)) return 'Completed';
+  if (['rejected', 'declined', 'denied'].includes(lower)) return 'Rejected';
+  return value;
+};
+
 const parseApplicationNotes = (rawNotes) => {
   if (!rawNotes) return { applicantNotes: '', payments: [] };
   if (typeof rawNotes === 'object' && rawNotes !== null) return rawNotes;
@@ -58,26 +69,35 @@ const parseApplicationNotes = (rawNotes) => {
   };
 };
 
-const calculateFinancialMetrics = (data, requestedAmount, requestedTerm) => {
+// Interest rate the publisher advertised on the opportunity (stored in metadata).
+const getPublishedRate = (opportunity) => {
+  const meta = opportunity?.metadata && typeof opportunity.metadata === 'object' ? opportunity.metadata : {};
+  const rate = Number(meta.loanRate);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+};
+
+const calculateFinancialMetrics = (data, requestedAmount, requestedTerm, publishedRate = null) => {
   const principal = Number(data.approvedAmount ?? requestedAmount ?? 5000000);
-  const rate = Number(data.interestRate ?? 12);
+  const rate = Number(data.interestRate ?? publishedRate ?? 12);
   const term = Number(data.termMonths ?? requestedTerm ?? 12);
 
+  // Flat (simple) interest charged on the full principal for the whole term.
+  // Always derived from principal/rate/term so a change of terms by the
+  // banker is reflected immediately (stored totals are never trusted).
   const interestTotal = Math.round(principal * (rate / 100) * (term / 12));
   const totalPayable = Math.round(principal + interestTotal);
   const monthlyInstallment = Math.round(totalPayable / (term || 1));
 
   const totalPaid = Number(data.totalPaid ?? 0);
-  const remainingBalance = data.remainingBalance !== undefined && data.remainingBalance !== null
-    ? Math.max(0, Number(data.remainingBalance))
-    : Math.max(0, totalPayable - totalPaid);
+  const remainingBalance = Math.max(0, totalPayable - totalPaid);
 
   return {
     approvedAmount: principal,
     interestRate: rate,
     termMonths: term,
-    monthlyInstallment: Number(data.monthlyInstallment) || monthlyInstallment,
-    totalPayable: Number(data.totalPayable) || totalPayable,
+    interestTotal,
+    monthlyInstallment,
+    totalPayable,
     totalPaid,
     remainingBalance
   };
@@ -85,13 +105,15 @@ const calculateFinancialMetrics = (data, requestedAmount, requestedTerm) => {
 
 const serializeApplication = (application) => {
   const parsed = parseApplicationNotes(application.notes);
+  const normalizedStatus = normalizeApplicationStatus(application.status);
 
   let financialInfo = {};
-  if (['Approved', 'Disbursed', 'Completed'].includes(application.status)) {
+  if (['Approved', 'Disbursed', 'Completed'].includes(normalizedStatus)) {
     financialInfo = calculateFinancialMetrics(
       parsed,
       application.requestedAmount,
-      application.termMonths
+      application.termMonths,
+      getPublishedRate(application.opportunity)
     );
   } else {
     financialInfo = {
@@ -106,8 +128,8 @@ const serializeApplication = (application) => {
   }
 
   let nextDueDate = parsed.nextDueDate;
-  if (!nextDueDate && ['Approved', 'Disbursed'].includes(application.status)) {
-    const due = new Date(application.updatedAt || application.submittedAt);
+  if (!nextDueDate && ['Approved', 'Disbursed'].includes(normalizedStatus)) {
+    const due = new Date(application.updatedAt || application.submittedAt || Date.now());
     due.setDate(due.getDate() + 30);
     nextDueDate = due.toISOString().slice(0, 10);
   }
@@ -115,26 +137,32 @@ const serializeApplication = (application) => {
   return {
     id: application.id,
     opportunityId: application.opportunityId,
-    opportunityTitle: application.opportunity.title,
-    institution: application.opportunity.institution,
+    opportunityTitle: application.opportunity?.title || 'Financing Program',
+    institution: application.opportunity?.institution || 'Financial Institution',
     businessId: application.businessId,
     smeId: application.businessId,
-    smeName: application.business.businessName,
-    smeSector: application.business.businessType,
-    status: application.status,
+    smeName: application.business?.businessName || 'Business Applicant',
+    smeSector: application.business?.businessType || 'General Business',
+    status: normalizedStatus,
     requestedAmount: application.requestedAmount,
     purpose: application.purpose,
     termMonths: financialInfo.termMonths || application.termMonths,
-    contactPhone: application.contactPhone || application.business.user.phone,
-    contactEmail: application.contactEmail || application.business.user.email,
+    contactPhone: application.contactPhone || application.business?.user?.phone || '',
+    contactEmail: application.contactEmail || application.business?.user?.email || '',
+    receivingAccountType: application.receivingAccountType,
+    receivingBank: application.receivingBank,
+    receivingAccountNumber: application.receivingAccountNumber,
+    receivingMobileProvider: application.receivingMobileProvider,
+    receivingMobileNumber: application.receivingMobileNumber,
     notes: parsed.applicantNotes || (typeof application.notes === 'string' ? application.notes : ''),
     applicantNotes: parsed.applicantNotes || '',
     feedback: application.feedback || 'Application received. Pending review by the financial institution.',
-    appliedAt: application.submittedAt.toISOString().slice(0, 10),
-    submittedAt: application.submittedAt,
+    appliedAt: application.submittedAt ? application.submittedAt.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+    submittedAt: application.submittedAt || new Date(),
 
     approvedAmount: financialInfo.approvedAmount,
     interestRate: financialInfo.interestRate,
+    interestTotal: financialInfo.interestTotal ?? null,
     monthlyInstallment: financialInfo.monthlyInstallment,
     totalPayable: financialInfo.totalPayable,
     totalPaid: financialInfo.totalPaid,
@@ -146,7 +174,7 @@ const serializeApplication = (application) => {
     disbursementRef: parsed.disbursementRef ?? null,
     payments: parsed.payments || [],
 
-    documents: application.documents.map((document) => ({
+    documents: (application.documents || []).map((document) => ({
       id: document.id,
       documentType: document.documentType,
       name: document.documentType,
@@ -158,54 +186,6 @@ const serializeApplication = (application) => {
     }))
   };
 };
-=======
-const normalizeApplicationStatus = (status) => {
-  const value = (status || '').toString().trim();
-  if (!value) return 'Under Review';
-  const lower = value.toLowerCase();
-  if (['submitted', 'pending', 'under review', 'under_review', 'in progress', 'review'].includes(lower)) return 'Under Review';
-  if (['approved', 'completed'].includes(lower)) return 'Approved';
-  if (lower === 'disbursed') return 'Disbursed';
-  if (['rejected', 'declined', 'denied'].includes(lower)) return 'Rejected';
-  return 'Under Review';
-};
-
-const serializeApplication = (application) => ({
-  id: application.id,
-  opportunityId: application.opportunityId,
-  opportunityTitle: application.opportunity?.title || 'Financing Program',
-  institution: application.opportunity?.institution || 'Financial Institution',
-  businessId: application.businessId,
-  smeId: application.businessId,
-  smeName: application.business?.businessName || 'Business Applicant',
-  smeSector: application.business?.businessType || 'General Business',
-  status: normalizeApplicationStatus(application.status),
-  requestedAmount: application.requestedAmount,
-  purpose: application.purpose,
-  termMonths: application.termMonths,
-  contactPhone: application.contactPhone || application.business?.user?.phone || '',
-  contactEmail: application.contactEmail || application.business?.user?.email || '',
-  receivingAccountType: application.receivingAccountType,
-  receivingBank: application.receivingBank,
-  receivingAccountNumber: application.receivingAccountNumber,
-  receivingMobileProvider: application.receivingMobileProvider,
-  receivingMobileNumber: application.receivingMobileNumber,
-  notes: application.notes,
-  feedback: application.feedback || 'Application received. Pending review by the financial institution.',
-  appliedAt: application.submittedAt ? application.submittedAt.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
-  submittedAt: application.submittedAt || new Date(),
-  documents: (application.documents || []).map((document) => ({
-    id: document.id,
-    documentType: document.documentType,
-    name: document.documentType,
-    fileName: document.fileName,
-    mimeType: document.mimeType,
-    sizeBytes: document.sizeBytes,
-    uploadedAt: document.uploadedAt,
-    downloadUrl: `/applications/${application.id}/documents/${document.id}`
-  }))
-});
->>>>>>> 6ef751e4c43af978575a5a62202a6c594d39018a
 
 class ApplicationController {
   async createApplication(req, res) {
@@ -377,7 +357,6 @@ class ApplicationController {
   }
 
   async updateStatus(req, res) {
-<<<<<<< HEAD
     const allowedStatuses = ['Submitted', 'Under Review', 'Approved', 'Rejected', 'Disbursed', 'Completed'];
     const {
       status,
@@ -388,13 +367,8 @@ class ApplicationController {
       monthlyInstallment,
       disburseNow
     } = req.body;
-    if (!allowedStatuses.includes(status)) throw new AppError('Invalid application status.', 400);
-=======
-    const allowedStatuses = ['Under Review', 'Approved', 'Rejected', 'Disbursed'];
-    const { status, feedback } = req.body;
     const normalizedStatus = normalizeApplicationStatus(status);
     if (!allowedStatuses.includes(normalizedStatus)) throw new AppError('Invalid application status.', 400);
->>>>>>> 6ef751e4c43af978575a5a62202a6c594d39018a
     if (!feedback?.trim()) throw new AppError('A formal review note is required.', 400);
 
     const existing = await prisma.financingApplication.findUnique({
@@ -405,7 +379,7 @@ class ApplicationController {
 
     const notesMeta = parseApplicationNotes(existing.notes);
 
-    if (['Approved', 'Disbursed', 'Completed'].includes(status)) {
+    if (['Approved', 'Disbursed', 'Completed'].includes(normalizedStatus)) {
       const financial = calculateFinancialMetrics(
         {
           ...notesMeta,
@@ -415,7 +389,8 @@ class ApplicationController {
           monthlyInstallment: monthlyInstallment !== undefined ? Number(monthlyInstallment) : notesMeta.monthlyInstallment
         },
         existing.requestedAmount,
-        existing.termMonths
+        existing.termMonths,
+        getPublishedRate(existing.opportunity)
       );
 
       notesMeta.approvedAmount = financial.approvedAmount;
@@ -460,15 +435,11 @@ class ApplicationController {
 
     const application = await prisma.financingApplication.update({
       where: { id: req.params.id },
-<<<<<<< HEAD
       data: {
-        status,
+        status: normalizedStatus,
         feedback: feedback.trim(),
         notes: JSON.stringify(notesMeta)
       },
-=======
-      data: { status: normalizedStatus, feedback: feedback.trim() },
->>>>>>> 6ef751e4c43af978575a5a62202a6c594d39018a
       include: applicationInclude
     });
     return successResponse(res, 'Application decision saved.', serializeApplication(application));
@@ -499,7 +470,7 @@ class ApplicationController {
     }
 
     const notesMeta = parseApplicationNotes(existing.notes);
-    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths);
+    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths, getPublishedRate(existing.opportunity));
 
     const paymentAmount = Number(amount);
     const newTotalPaid = financial.totalPaid + paymentAmount;
@@ -592,7 +563,7 @@ class ApplicationController {
     }
 
     const notesMeta = parseApplicationNotes(existing.notes);
-    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths);
+    const financial = calculateFinancialMetrics(notesMeta, existing.requestedAmount, existing.termMonths, getPublishedRate(existing.opportunity));
 
     const amount = Number(disbursedAmount) || financial.approvedAmount;
     notesMeta.disbursed = true;

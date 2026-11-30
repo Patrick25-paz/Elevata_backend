@@ -1,6 +1,7 @@
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL") // pooled (transaction mode, port 6543) — used by the app
+  directUrl = env("DIRECT_URL")   // direct session (port 5432) — used by prisma migrate
 }
 
 generator client {
@@ -105,6 +106,11 @@ model FinancialInstitution {
 model BusinessCategory {
   id            String        @id @default(uuid())
   businessType  String        @unique
+  description   String?
+  icon          String?
+  config        Json? // Partial template override, merged over the built-in default (see categoryTemplates.js)
+  isActive      Boolean       @default(true)
+  sortOrder     Int           @default(0)
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   opportunities Opportunity[]

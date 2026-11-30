@@ -1,6 +1,7 @@
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL") // pooled (transaction mode, port 6543) — used by the app
+  directUrl = env("DIRECT_URL")   // direct session (port 5432) — used by prisma migrate
 }
 
 generator client {

@@ -104,16 +104,31 @@ class ProductRepository {
         if (item.productId) {
           const prod = await tx.product.findUnique({ where: { id: item.productId } });
           if (prod) {
-            const newQty = Number(prod.stockQuantity) + (Number(item.quantity) || 0);
+            const addedQty = Number(item.quantity) || 0;
+            const newQty = Number(prod.stockQuantity) + addedQty;
             let status = 'In Stock';
             if (newQty <= 0) status = 'Out of Stock';
             else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
+
+            // Weighted average cost: blend the stock already held (at its current cost,
+            // which may include landed costs such as transport) with the new units at
+            // their purchase price, instead of overwriting with the latest price.
+            const unitPrice = Number(item.unitPrice) || 0;
+            const heldQty = Math.max(0, Number(prod.stockQuantity) || 0);
+            const heldCost = Number(prod.costPrice) || 0;
+            let costPrice = prod.costPrice;
+            if (unitPrice > 0) {
+              costPrice =
+                heldQty > 0 && heldCost > 0 && heldQty + addedQty > 0
+                  ? Math.round((heldQty * heldCost + addedQty * unitPrice) / (heldQty + addedQty))
+                  : unitPrice;
+            }
 
             await tx.product.update({
               where: { id: prod.id },
               data: {
                 stockQuantity: newQty,
-                costPrice: Number(item.unitPrice) > 0 ? Number(item.unitPrice) : prod.costPrice,
+                costPrice,
                 status
               }
             });

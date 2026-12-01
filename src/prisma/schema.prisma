@@ -52,6 +52,7 @@ model Business {
   businessName  String
   ownerName     String
   businessType  String
+  businessSubType String? // Sub-type key within the sector group, e.g. "car_rental" (see categoryTemplates.js)
   province      String
   district      String
   sector        String
@@ -219,6 +220,7 @@ model SaleTransaction {
   paymentStatus   String                @default("Completed") // "Completed", "Pending", "Partial", "Cancelled"
   paymentMethod   String?               @default("Cash")
   notes           String?               @db.Text
+  details         Json? // Revenue-model details: project & stage, rental period, job card, trip… (see frontend lib/saleModels.ts)
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
   items           SaleTransactionItem[]
@@ -234,6 +236,7 @@ model SaleTransactionItem {
   quantity    Float           @default(1)
   unitPrice   Float           @default(0) // Copied snapshot
   total       Float           @default(0)
+  details     Json? // e.g. { lineType: "labour" | "part" | "other" } on a job card
   createdAt   DateTime        @default(now())
 }
 

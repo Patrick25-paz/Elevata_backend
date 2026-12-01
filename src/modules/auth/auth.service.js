@@ -5,7 +5,7 @@ import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '.
 import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
 import prisma from '../../config/prisma.js';
-import { assertSelectableBusinessType } from '../categories/categoryRules.js';
+import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
 
 const passwordResetStore = new Map();
 
@@ -195,10 +195,12 @@ class AuthService {
       // Business type must be a built-in default or a category an admin has created.
       const requestedType = String(data.businessType || '').trim();
       await assertSelectableBusinessType(requestedType);
+      const businessSubType = await assertSelectableSubType(requestedType, data.businessSubType);
       const businessData = {
         businessName: data.businessName,
         ownerName: data.ownerName,
         businessType: data.businessType,
+        businessSubType,
         province: data.province,
         district: data.district,
         sector: data.sector,

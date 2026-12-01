@@ -2,6 +2,38 @@ import saleRepository from './sale.repository.js';
 import businessService from '../business/business.service.js';
 import { AppError } from '../../utils/errors.js';
 
+const LINE_TYPES = ['labour', 'part', 'other'];
+const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Revenue-model details are a flat object of short text / number values
+ * (see frontend lib/saleModels.ts). Anything else is rejected.
+ */
+const cleanSaleDetails = (details) => {
+  if (details === undefined || details === null) return undefined;
+  if (!isPlainObject(details)) throw new AppError('Sale details must be an object', 400);
+  const out = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)) throw new AppError(`Invalid sale detail "${key}"`, 400);
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw new AppError(`Sale detail "${key}" must be a valid number`, 400);
+      out[key] = value;
+    } else if (typeof value === 'string') {
+      out[key] = value.trim().slice(0, 300);
+    } else {
+      throw new AppError(`Sale detail "${key}" must be text or a number`, 400);
+    }
+  }
+  if (Object.keys(out).length > 30) throw new AppError('Too many sale details', 400);
+  return Object.keys(out).length ? out : undefined;
+};
+
+const cleanItemDetails = (details) => {
+  if (!isPlainObject(details)) return undefined;
+  return LINE_TYPES.includes(details.lineType) ? { lineType: details.lineType } : undefined;
+};
+
 class SaleService {
   /**
    * Resolve businessId from authenticated user
@@ -57,7 +89,8 @@ class SaleService {
 
     return saleRepository.createSale(businessId, {
       ...payload,
-      items: validItems
+      details: cleanSaleDetails(payload.details),
+      items: validItems.map((item) => ({ ...item, details: cleanItemDetails(item.details) }))
     });
   }
 

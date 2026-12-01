@@ -1,7 +1,7 @@
 import businessRepository from './business.repository.js';
 import userRepository from '../users/user.repository.js';
 import { AppError } from '../../utils/errors.js';
-import { assertSelectableBusinessType } from '../categories/categoryRules.js';
+import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
 import { classifyCashIn, classifyCashOut, intakePaymentMethod, isSettled } from '../../utils/ledgerClassification.js';
 
 /** Only these user fields may leave the server alongside a business record. */
@@ -121,6 +121,8 @@ class BusinessService {
       name: business.businessName,
       ownerName: business.ownerName,
       sector: business.businessType,
+      businessType: business.businessType,
+      businessSubType: business.businessSubType || null,
       email: business.user.email,
       phone: business.user.phone,
       healthScore,
@@ -191,6 +193,7 @@ class BusinessService {
       businessName,
       ownerName,
       businessType,
+      businessSubType,
       province,
       district,
       sector,
@@ -206,8 +209,16 @@ class BusinessService {
     const coreUpdate = {};
     if (businessName !== undefined) coreUpdate.businessName = businessName;
     if (ownerName !== undefined) coreUpdate.ownerName = ownerName;
-    if (businessType !== undefined && businessType !== existingBusiness.businessType) {
+    const typeChanged = businessType !== undefined && businessType !== existingBusiness.businessType;
+    if (typeChanged) {
       coreUpdate.businessType = await assertSelectableBusinessType(businessType);
+    }
+    if (businessSubType !== undefined || typeChanged) {
+      // A sub-type only makes sense inside its group, so changing group without one clears it.
+      coreUpdate.businessSubType = await assertSelectableSubType(
+        coreUpdate.businessType || existingBusiness.businessType,
+        businessSubType === undefined ? null : businessSubType
+      );
     }
     if (province !== undefined) coreUpdate.province = province;
     if (district !== undefined) coreUpdate.district = district;

@@ -1,8 +1,9 @@
 import businessRepository from './business.repository.js';
 import userRepository from '../users/user.repository.js';
 import { AppError } from '../../utils/errors.js';
-import { assertSelectableBusinessType } from '../categories/categoryRules.js';
+import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
 import { classifyCashIn, classifyCashOut, intakePaymentMethod, isSettled } from '../../utils/ledgerClassification.js';
+import { resolveProjectLink } from '../projects/project.service.js';
 
 /** Only these user fields may leave the server alongside a business record. */
 const toSafeUser = (user) => user ? {
@@ -121,6 +122,8 @@ class BusinessService {
       name: business.businessName,
       ownerName: business.ownerName,
       sector: business.businessType,
+      businessType: business.businessType,
+      businessSubType: business.businessSubType || null,
       email: business.user.email,
       phone: business.user.phone,
       healthScore,
@@ -191,6 +194,7 @@ class BusinessService {
       businessName,
       ownerName,
       businessType,
+      businessSubType,
       province,
       district,
       sector,
@@ -206,8 +210,16 @@ class BusinessService {
     const coreUpdate = {};
     if (businessName !== undefined) coreUpdate.businessName = businessName;
     if (ownerName !== undefined) coreUpdate.ownerName = ownerName;
-    if (businessType !== undefined && businessType !== existingBusiness.businessType) {
+    const typeChanged = businessType !== undefined && businessType !== existingBusiness.businessType;
+    if (typeChanged) {
       coreUpdate.businessType = await assertSelectableBusinessType(businessType);
+    }
+    if (businessSubType !== undefined || typeChanged) {
+      // A sub-type only makes sense inside its group, so changing group without one clears it.
+      coreUpdate.businessSubType = await assertSelectableSubType(
+        coreUpdate.businessType || existingBusiness.businessType,
+        businessSubType === undefined ? null : businessSubType
+      );
     }
     if (province !== undefined) coreUpdate.province = province;
     if (district !== undefined) coreUpdate.district = district;
@@ -272,6 +284,11 @@ class BusinessService {
     const allowedKinds = ['CASH_IN', 'CASH_OUT', 'EXPENSE', 'OTHER'];
     if (!allowedKinds.includes(payload.kind)) throw new AppError('Invalid ledger entry type', 400);
     if (!payload.description?.trim()) throw new AppError('Description is required', 400);
+    // Costs (cash out / expenses) can be linked to an open project and milestone.
+    // Client payments are recorded through /projects/:id/payments instead.
+    const link = ['CASH_OUT', 'EXPENSE'].includes(payload.kind)
+      ? await resolveProjectLink(business.id, payload.projectId, payload.milestoneId)
+      : { projectId: null, milestoneId: null, project: null };
     return businessRepository.createLedgerEntry(business.id, {
       kind: payload.kind,
       amount: Number(payload.amount) || 0,
@@ -280,7 +297,11 @@ class BusinessService {
       counterparty: payload.counterparty || null,
       paymentMethod: payload.paymentMethod || null,
       status: payload.status || 'Completed',
-      metadata: payload.metadata || null,
+      metadata: link.project
+        ? { ...(payload.metadata || {}), projectName: link.project.name }
+        : payload.metadata || null,
+      // Only sent when linked, so unlinked entries work before the projects migration is applied.
+      ...(link.projectId ? { projectId: link.projectId, milestoneId: link.milestoneId } : {}),
       occurredAt: payload.occurredAt ? new Date(payload.occurredAt) : new Date()
     });
   }

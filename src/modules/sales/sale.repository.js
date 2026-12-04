@@ -47,6 +47,7 @@ class SaleRepository {
           paymentStatus: paymentStatus || 'Completed',
           paymentMethod: paymentMethod || 'Cash',
           notes: notes || null,
+          details: payload.details || undefined,
           ...(payload.date ? { createdAt: new Date(payload.date) } : {}),
           items: {
             create: items.map(item => ({
@@ -55,7 +56,8 @@ class SaleRepository {
               unit: item.unit || 'pcs',
               quantity: Number(item.quantity) || 1,
               unitPrice: Number(item.unitPrice || item.price) || 0,
-              total: (Number(item.quantity) || 1) * (Number(item.unitPrice || item.price) || 0)
+              total: (Number(item.quantity) || 1) * (Number(item.unitPrice || item.price) || 0),
+              details: item.details || undefined
             }))
           }
         },

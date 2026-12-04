@@ -14,6 +14,13 @@ export const ALLOWED_BUSINESS_TYPES = [
   'Education & Training',
   'Tourism & Creative Industries',
   'Other Services',
+  'Installation, Repair & Maintenance',
+  'Rental & Equipment Hire',
+  'Financial Services (Forex & Agents)',
+  'Energy & Utilities',
+  'Mining & Quarrying',
+  'Cleaning, Security & Facility Services',
+  'Waste Management & Recycling',
   'Retail Shop',
   'Wholesale',
   'Restaurant',
@@ -76,6 +83,8 @@ const smeSchema = baseRegisterSchema.extend({
   ownerName: z.string().trim().min(2, 'Owner name must be at least 2 characters'),
   // Checked against the admin-managed category list (plus the built-in defaults) in auth.service.
   businessType: z.string().trim().min(2, 'Business type is required').max(120),
+  // Optional sub-type key within the sector group (e.g. "car_rental"); checked in auth.service.
+  businessSubType: z.string().trim().max(60).optional().nullable(),
   province: z.string().trim().min(1, 'Province is required'),
   district: z.string().trim().min(1, 'District is required'),
   sector: z.string().trim().min(1, 'Sector is required'),

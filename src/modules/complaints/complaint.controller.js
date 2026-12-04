@@ -19,7 +19,7 @@ class ComplaintController {
   }
 
   async evidence(req, res, next) {
-    try { const file = await complaintService.getEvidence(req.params.id, req.params.evidenceId); res.setHeader('Content-Type', file.mimeType); res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replaceAll('"', '')}"`); return res.send(file.content); } catch (error) { next(error); }
+    try { const file = await complaintService.getEvidence(req.params.id, req.params.evidenceId); res.setHeader('Content-Type', file.mimeType); res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replaceAll('"', '')}"`); if (file.stream) { if (file.contentLength) res.setHeader('Content-Length', String(file.contentLength)); file.stream.on('error', () => res.destroy()); return file.stream.pipe(res); } return res.send(file.content); } catch (error) { next(error); }
   }
 }
 

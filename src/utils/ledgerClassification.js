@@ -10,6 +10,8 @@ const CASH_IN = {
   'loan received': { pnl: 'none', cashFlow: 'financing' },
   'owner capital injection': { pnl: 'none', cashFlow: 'financing' },
   'grant received': { pnl: 'other_income', cashFlow: 'operating' },
+  // Client payments on a project (advance, installments): income when received (cash basis).
+  'project payment': { pnl: 'revenue', cashFlow: 'operating' },
   'customer advance': { pnl: 'none', cashFlow: 'operating' },
   'receivable collected': { pnl: 'none', cashFlow: 'operating' },
   'asset disposal': { pnl: 'none', cashFlow: 'investing' },

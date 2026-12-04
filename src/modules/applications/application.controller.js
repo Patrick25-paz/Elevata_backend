@@ -4,6 +4,27 @@ import { randomUUID } from 'crypto';
 import prisma from '../../config/prisma.js';
 import { AppError } from '../../utils/errors.js';
 import { successResponse } from '../../utils/response.js';
+import { uploadMulterFile, deleteObject, getObject } from '../../utils/r2Storage.js';
+
+// Application documents are sensitive: they go under a private prefix and are only
+// streamed back through the authenticated download route, never by public URL.
+const APPLICATION_DOCS_FOLDER = 'private/applications';
+const isR2Key = (storageKey = '') => storageKey.startsWith(`${APPLICATION_DOCS_FOLDER}/`);
+
+/** Upload every multer file to R2 and attach its object key as `storageKey`. */
+const storeFilesInR2 = async (files = []) => {
+  const stored = [];
+  try {
+    for (const file of files) {
+      const { key } = await uploadMulterFile(file, APPLICATION_DOCS_FOLDER);
+      stored.push({ ...file, storageKey: key });
+    }
+  } catch (error) {
+    await Promise.all(stored.map((file) => deleteObject(file.storageKey)));
+    throw error;
+  }
+  return stored;
+};
 
 const applicationInclude = {
   documents: {
@@ -22,7 +43,7 @@ const applicationInclude = {
 };
 
 const removeUploadedFiles = async (files = []) => {
-  await Promise.all(files.filter((file) => file.path).map((file) => fs.unlink(file.path).catch(() => undefined)));
+  await Promise.all(files.filter((file) => file.storageKey).map((file) => deleteObject(file.storageKey)));
 };
 
 const normalizeApplicationStatus = (status) => {
@@ -189,7 +210,7 @@ const serializeApplication = (application) => {
 
 class ApplicationController {
   async createApplication(req, res) {
-    const files = req.files || [];
+    let files = req.files || [];
     try {
       let business = await prisma.business.findUnique({ where: { userId: req.user.id } });
       if (!business) {
@@ -238,6 +259,8 @@ class ApplicationController {
         throw new AppError(`Missing required documents: ${missing.join(', ')}`, 400);
       }
 
+      files = await storeFilesInR2(files);
+
       // Check if an application already exists for this opportunity & business
       const existingApplication = await prisma.financingApplication.findUnique({
         where: {
@@ -272,8 +295,8 @@ class ApplicationController {
                   fileName: file.originalname,
                   mimeType: file.mimetype,
                   sizeBytes: file.size,
-                  storageKey: `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`,
-                  content: file.buffer
+                  storageKey: file.storageKey,
+                  content: null
                 }))
               } : undefined
             },
@@ -311,8 +334,8 @@ class ApplicationController {
                 fileName: file.originalname,
                 mimeType: file.mimetype,
                 sizeBytes: file.size,
-                storageKey: `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`,
-                content: file.buffer
+                storageKey: file.storageKey,
+                content: null
               }))
             }
           },
@@ -625,7 +648,20 @@ class ApplicationController {
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Disposition', `${disposition}; filename*=UTF-8''${encodeURIComponent(document.fileName)}`);
     if (document.content) {
+      // Legacy: bytes stored in the database before R2.
       return res.send(document.content);
+    }
+
+    if (isR2Key(document.storageKey)) {
+      let object;
+      try {
+        object = await getObject(document.storageKey);
+      } catch {
+        throw new AppError('The stored document file is unavailable.', 404);
+      }
+      if (object.ContentLength) res.setHeader('Content-Length', String(object.ContentLength));
+      object.Body.on('error', () => res.destroy());
+      return object.Body.pipe(res);
     }
 
     // Backward compatibility for files uploaded before database-backed storage.
@@ -639,7 +675,7 @@ class ApplicationController {
   }
 
   async addDocuments(req, res) {
-    const files = req.files || [];
+    let files = req.files || [];
     try {
       const business = await prisma.business.findUnique({ where: { userId: req.user.id } });
       if (!business) throw new AppError('Complete your business profile before managing documents.', 400);
@@ -658,6 +694,8 @@ class ApplicationController {
         documentTypes = [];
       }
 
+      files = await storeFilesInR2(files);
+
       await prisma.$transaction(async (tx) => {
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
@@ -669,8 +707,8 @@ class ApplicationController {
               fileName: file.originalname,
               mimeType: file.mimetype,
               sizeBytes: file.size,
-              storageKey: `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`,
-              content: file.buffer
+              storageKey: file.storageKey,
+              content: null
             }
           });
         }

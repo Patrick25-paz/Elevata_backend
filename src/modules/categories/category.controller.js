@@ -19,7 +19,7 @@ class CategoryController {
   /** Public: template for one business type (falls back to the generic template). */
   async getTemplate(req, res, next) {
     try {
-      const category = await categoryService.getTemplateFor(req.query.businessType);
+      const category = await categoryService.getTemplateFor(req.query.businessType, req.query.subType);
       return successResponse(res, 'Category template retrieved successfully', { category });
     } catch (error) {
       next(error);

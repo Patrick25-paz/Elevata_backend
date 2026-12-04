@@ -10,6 +10,7 @@ import applicationRouter from '../modules/applications/application.routes.js';
 import feedbackRouter from '../modules/feedback/feedback.routes.js';
 import complaintRouter from '../modules/complaints/complaint.routes.js';
 import financialDemoRouter from '../modules/financial-services/financialDemo.routes.js';
+import projectRouter from '../modules/projects/project.routes.js';
 import userController from '../modules/users/user.controller.js';
 import businessController from '../modules/business/business.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
@@ -30,6 +31,7 @@ router.use('/applications', applicationRouter);
 router.use('/feedback', feedbackRouter);
 router.use('/complaints', complaintRouter);
 router.use('/financial-demo', financialDemoRouter);
+router.use('/projects', projectRouter);
 
 // Profile endpoints accessible by logged-in users
 router.get('/users/profile', authenticate, userController.getProfile);

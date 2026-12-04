@@ -4,11 +4,16 @@ services:
     runtime: node
     plan: free
     buildCommand: npm install && npm run prisma:generate
-    startCommand: npm start
+    # Applies any pending Prisma migrations (prisma migrate deploy) before the server starts.
+    # If a migration fails, the server does not start and Render marks the deploy as failed.
+    startCommand: npm run start:render
     envVars:
       - key: PORT
         value: 5000
       - key: DATABASE_URL
+        sync: false
+      # Direct (non-pooled, port 5432) Supabase URL: prisma migrate deploy needs it.
+      - key: DIRECT_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
@@ -28,6 +33,16 @@ services:
         sync: false
       - key: LIVEKIT_URL
         sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        value: elevata
+      - key: R2_PUBLIC_URL
+        value: https://elevatamedia.voltaleltd.com
       - key: RESEND_FROM_EMAIL
         value: "Elevata <info@kigalibespoke.com>"
       - key: ALLOWED_ORIGIN

@@ -1,26 +1,14 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
-import { DEFAULT_TEMPLATES } from '../modules/categories/categoryTemplates.js';
+import { DEFAULT_TEMPLATES, SECTOR_GROUPS } from '../modules/categories/categoryTemplates.js';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log(' Starting database seeding...');
 
-  const businessTypes = [
-    'Retail & Wholesale',
-    'Agriculture & Agribusiness',
-    'Food Services & Hospitality',
-    'Manufacturing & Production',
-    'Construction & Real Estate',
-    'Transport & Logistics',
-    'Technology & Digital Services',
-    'Professional Services',
-    'Health & Personal Care',
-    'Education & Training',
-    'Tourism & Creative Industries',
-    'Other Services'
-  ];
+  // Sector groups, in display order (sub-types live inside each group's template).
+  const businessTypes = SECTOR_GROUPS;
 
   for (const [index, businessType] of businessTypes.entries()) {
     const defaults = DEFAULT_TEMPLATES[businessType] || {};

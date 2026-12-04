@@ -1,11 +1,11 @@
 import { Prisma } from '@prisma/client';
 import categoryRepository from './category.repository.js';
 import { AppError } from '../../utils/errors.js';
-import { BASE_TEMPLATE, DEFAULT_TEMPLATES, resolveTemplate, validateTemplateConfig } from './categoryTemplates.js';
+import { BASE_TEMPLATE, REVENUE_MODELS, SECTOR_GROUPS, resolveTemplate, validateTemplateConfig } from './categoryTemplates.js';
 
 /** Category row as sent to clients, with its fully resolved template. */
-const present = (category) => {
-  const template = resolveTemplate(category.businessType, category.config);
+const present = (category, subType = null) => {
+  const template = resolveTemplate(category.businessType, category.config, subType);
   return {
     id: category.id,
     businessType: category.businessType,
@@ -54,9 +54,9 @@ class CategoryService {
    * Resolves the template for any business type, even one with no category row
    * (older businesses), falling back to the generic template.
    */
-  async getTemplateFor(businessType) {
+  async getTemplateFor(businessType, subType = null) {
     const row = businessType ? await categoryRepository.findByBusinessType(String(businessType).trim()) : null;
-    if (row) return present(row);
+    if (row) return present(row, subType);
     return {
       id: null,
       businessType: businessType || null,
@@ -65,13 +65,21 @@ class CategoryService {
       isActive: false,
       hasCustomConfig: false,
       config: null,
-      template: resolveTemplate(businessType, null)
+      template: resolveTemplate(businessType, null, subType)
     };
   }
 
-  /** Built-in defaults, so the admin screen can show what "reset" would restore. */
+  /**
+   * Built-in defaults, so the admin screen can show what "reset" would restore.
+   * Groups are sent fully resolved (revenue model applied) so that only real
+   * admin edits differ from them.
+   */
   getBuiltInDefaults() {
-    return { base: BASE_TEMPLATE, byType: DEFAULT_TEMPLATES };
+    return {
+      base: resolveTemplate(null, null),
+      byType: Object.fromEntries(SECTOR_GROUPS.map((name) => [name, resolveTemplate(name, null)])),
+      revenueModels: Object.fromEntries(Object.entries(REVENUE_MODELS).map(([key, m]) => [key, { label: m.label, description: m.description }]))
+    };
   }
 
   async createCategory(businessType, payload = {}) {

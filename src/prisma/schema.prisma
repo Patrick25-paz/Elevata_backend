@@ -1,7 +1,7 @@
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   url       = env("DATABASE_URL") // pooled (transaction mode, port 6543) — used by the app
-  directUrl = env("DIRECT_URL")   // direct session (port 5432) — used by prisma migrate
+  directUrl = env("DIRECT_URL") // direct session (port 5432) — used by prisma migrate
 }
 
 generator client {
@@ -46,48 +46,103 @@ model EmailVerification {
 }
 
 model Business {
-  id            String                 @id @default(uuid())
-  userId        String                 @unique
-  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  businessName  String
-  ownerName     String
-  businessType  String
+  id              String                 @id @default(uuid())
+  userId          String                 @unique
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName    String
+  ownerName       String
+  businessType    String
   businessSubType String? // Sub-type key within the sector group, e.g. "car_rental" (see categoryTemplates.js)
-  province      String
-  district      String
-  sector        String
-  cell          String
-  village       String
-  knownPlace    String?
-  latitude      Decimal
-  longitude     Decimal
-  operational   Json?
-  createdAt     DateTime               @default(now())
-  updatedAt     DateTime               @updatedAt
-  products      Product[]
-  sales         SaleTransaction[]
-  stockIntakes  InventoryTransaction[]
-  applications  FinancingApplication[]
-  ledgerEntries BusinessLedgerEntry[]
+  province        String
+  district        String
+  sector          String
+  cell            String
+  village         String
+  knownPlace      String?
+  latitude        Decimal
+  longitude       Decimal
+  operational     Json?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  products        Product[]
+  sales           SaleTransaction[]
+  stockIntakes    InventoryTransaction[]
+  applications    FinancingApplication[]
+  ledgerEntries   BusinessLedgerEntry[]
+  projects        Project[]
 }
 
 model BusinessLedgerEntry {
-  id            String   @id @default(uuid())
+  id            String            @id @default(uuid())
   businessId    String
-  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business      Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
   kind          String
-  amount        Float    @default(0)
+  amount        Float             @default(0)
   category      String?
   description   String
   counterparty  String?
   paymentMethod String?
-  status        String   @default("Completed")
+  status        String            @default("Completed")
   metadata      Json?
-  occurredAt    DateTime @default(now())
-  createdAt     DateTime @default(now())
+  // Optional link to a client project / milestone: payments received (CASH_IN, "Project payment")
+  // and project costs (CASH_OUT / EXPENSE).
+  projectId     String?
+  project       Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestoneId   String?
+  milestone     ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  occurredAt    DateTime          @default(now())
+  createdAt     DateTime          @default(now())
 
   @@index([businessId, occurredAt])
   @@index([businessId, kind])
+  @@index([projectId])
+}
+
+/// A client contract the business works on: contract value, client, dates, milestones.
+/// Payments are BusinessLedgerEntry CASH_IN rows linked by projectId; costs are linked
+/// purchases (InventoryTransaction) and CASH_OUT / EXPENSE ledger rows.
+model Project {
+  id              String                 @id @default(uuid())
+  businessId      String
+  business        Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name            String
+  clientName      String
+  clientPhone     String?
+  clientEmail     String?
+  clientTin       String?
+  clientAddress   String?
+  contractValue   Float                  @default(0)
+  startDate       DateTime
+  expectedEndDate DateTime?
+  completedAt     DateTime?
+  status          String                 @default("Active") // "Active" | "On Hold" | "Completed" | "Cancelled"
+  notes           String?                @db.Text
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  milestones      ProjectMilestone[]
+  ledgerEntries   BusinessLedgerEntry[]
+  purchases       InventoryTransaction[]
+
+  @@index([businessId, status])
+}
+
+/// A stage of a project. `amount` is what the client pays for it (optional).
+model ProjectMilestone {
+  id            String                 @id @default(uuid())
+  projectId     String
+  project       Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title         String
+  description   String?                @db.Text
+  amount        Float?
+  dueDate       DateTime?
+  status        String                 @default("Planned") // "Planned" | "In Progress" | "Completed"
+  completedAt   DateTime?
+  recordedAt    DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  ledgerEntries BusinessLedgerEntry[]
+  purchases     InventoryTransaction[]
+
+  @@index([projectId])
 }
 
 model FinancialInstitution {
@@ -149,27 +204,27 @@ model Opportunity {
 }
 
 model FinancingApplication {
-  id              String                @id @default(uuid())
-  opportunityId   String
-  opportunity     Opportunity           @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
-  businessId      String
-  business        Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  status          String                @default("Under Review")
-  requestedAmount Float?
-  purpose         String?
-  termMonths      Int?
-  contactPhone    String?
-  contactEmail    String?
-  receivingAccountType     String?
-  receivingBank             String?
-  receivingAccountNumber   String?
-  receivingMobileProvider  String?
-  receivingMobileNumber    String?
-  notes           String?               @db.Text
-  feedback        String?               @db.Text
-  submittedAt     DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
-  documents       ApplicationDocument[]
+  id                      String                @id @default(uuid())
+  opportunityId           String
+  opportunity             Opportunity           @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  businessId              String
+  business                Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  status                  String                @default("Under Review")
+  requestedAmount         Float?
+  purpose                 String?
+  termMonths              Int?
+  contactPhone            String?
+  contactEmail            String?
+  receivingAccountType    String?
+  receivingBank           String?
+  receivingAccountNumber  String?
+  receivingMobileProvider String?
+  receivingMobileNumber   String?
+  notes                   String?               @db.Text
+  feedback                String?               @db.Text
+  submittedAt             DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  documents               ApplicationDocument[]
 
   @@unique([opportunityId, businessId])
   @@index([status])
@@ -249,9 +304,16 @@ model InventoryTransaction {
   totalAmount   Float                      @default(0)
   status        String                     @default("Received") // "Received", "Pending", "Cancelled"
   notes         String?                    @db.Text
+  // Optional link to a client project / milestone (e.g. raw materials bought for it).
+  projectId     String?
+  project       Project?                   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestoneId   String?
+  milestone     ProjectMilestone?          @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
   createdAt     DateTime                   @default(now())
   updatedAt     DateTime                   @updatedAt
   items         InventoryTransactionItem[]
+
+  @@index([projectId])
 }
 
 model InventoryTransactionItem {
@@ -345,34 +407,34 @@ model FeedbackMessage {
 }
 
 model Complaint {
-  id                         String             @id @default(uuid())
-  referenceNumber            String             @unique
-  submittedById              String
-  submittedBy                User               @relation("ComplaintSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
-  fullName                   String
-  email                      String
-  phone                      String?
-  organizationName           String?
-  role                       String
-  category                   String
-  relatedInstitution         String?
-  transactionReference       String?
-  subject                    String
-  description                String             @db.Text
-  preferredResolution        String?            @db.Text
-  status                     String             @default("Received")
-  severity                   String             @default("Medium")
-  assignedTo                 String?
-  internalNotes              String?            @db.Text
-  resolutionDetails          String?            @db.Text
-  emailDeliveryStatus        String             @default("Pending")
-  acknowledgementStatus      String             @default("Pending")
-  emailDeliveryError         String?            @db.Text
-  submittedAt                DateTime           @default(now())
-  resolvedAt                 DateTime?
-  updatedAt                  DateTime           @updatedAt
-  evidence                   ComplaintEvidence[]
-  auditEvents                ComplaintAudit[]
+  id                    String              @id @default(uuid())
+  referenceNumber       String              @unique
+  submittedById         String
+  submittedBy           User                @relation("ComplaintSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  fullName              String
+  email                 String
+  phone                 String?
+  organizationName      String?
+  role                  String
+  category              String
+  relatedInstitution    String?
+  transactionReference  String?
+  subject               String
+  description           String              @db.Text
+  preferredResolution   String?             @db.Text
+  status                String              @default("Received")
+  severity              String              @default("Medium")
+  assignedTo            String?
+  internalNotes         String?             @db.Text
+  resolutionDetails     String?             @db.Text
+  emailDeliveryStatus   String              @default("Pending")
+  acknowledgementStatus String              @default("Pending")
+  emailDeliveryError    String?             @db.Text
+  submittedAt           DateTime            @default(now())
+  resolvedAt            DateTime?
+  updatedAt             DateTime            @updatedAt
+  evidence              ComplaintEvidence[]
+  auditEvents           ComplaintAudit[]
 
   @@index([status])
   @@index([category])
@@ -381,14 +443,15 @@ model Complaint {
 }
 
 model ComplaintEvidence {
-  id           String    @id @default(uuid())
-  complaintId  String
-  complaint    Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
-  fileName     String
-  mimeType     String
-  sizeBytes    Int
-  content      Bytes
-  uploadedAt   DateTime  @default(now())
+  id          String    @id @default(uuid())
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes? // legacy: bytes stored in Postgres before R2
+  storageKey  String?   @unique // R2 object key (private/complaints/...)
+  uploadedAt  DateTime  @default(now())
 
   @@index([complaintId])
 }

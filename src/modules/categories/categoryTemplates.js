@@ -551,11 +551,30 @@ export const DEFAULT_TEMPLATES = {
   'Energy & Utilities': {
     icon: 'zap',
     revenueModel: 'trading',
-    description: 'Solar products, cooking gas, fuel stations and water supply.',
+    description: 'Solar and other clean energy, cooking gas, fuel stations and water supply.',
     expenseCategories: ['Delivery & distribution', 'Safety & compliance'],
     equipmentCategories: ['Storage tanks & cylinders', 'Pumps & dispensers', 'Delivery vehicles', 'Power & Backup Energy', 'Other Assets'],
     subTypes: [
       sub('solar', 'Solar products & installation', 'job_card'),
+      // Green / clean energy
+      sub('mini_grid', 'Mini-grid, small hydro & off-grid power', null, {
+        overrides: { units: ['kWh', 'connection', 'month', 'other'] }
+      }),
+      sub('biogas', 'Biogas systems & digesters', 'job_card'),
+      sub('clean_cooking', 'Clean cookstoves, briquettes & pellets', 'producing', {
+        overrides: { units: ['pcs', 'kgs', 'bag', 'tons', 'other'] }
+      }),
+      sub('ev_sales', 'Electric vehicle sales (cars, motorcycles, bikes)', 'trading', {
+        overrides: {
+          units: ['pcs', 'set', 'other'],
+          terms: { product: 'Vehicle', products: 'Vehicles & parts' }
+        }
+      }),
+      sub('e_mobility', 'E-mobility & battery swapping', 'rental', {
+        overrides: { units: ['swap', 'day', 'month', 'other'] }
+      }),
+      sub('energy_efficiency', 'Energy efficiency & green consulting', 'time_fees'),
+      // Conventional supply
       sub('cooking_gas', 'Cooking gas distribution'),
       sub('fuel_station', 'Fuel station'),
       sub('water', 'Water supply & kiosks', null, { overrides: { units: ['l', 'jerrycan', 'm³', 'month', 'other'] } })

@@ -1,6 +1,7 @@
 import productRepository from './product.repository.js';
 import businessService from '../business/business.service.js';
 import { AppError } from '../../utils/errors.js';
+import { resolveProjectLink } from '../projects/project.service.js';
 
 class ProductService {
   /**
@@ -122,13 +123,15 @@ class ProductService {
    */
   async recordStockIntake(userId, payload) {
     const businessId = await this.getBusinessId(userId);
-    const { supplier, items, invoiceNumber, notes, date } = payload;
+    const { supplier, items, invoiceNumber, notes, date, projectId, milestoneId } = payload;
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       throw new AppError('At least one item is required for stock intake', 400);
     }
 
-    return productRepository.createStockIntake(businessId, supplier, items, invoiceNumber, notes, date);
+    // Optional link to an open project / milestone (e.g. raw materials bought for it).
+    const link = await resolveProjectLink(businessId, projectId, milestoneId);
+    return productRepository.createStockIntake(businessId, supplier, items, invoiceNumber, notes, date, link);
   }
 
   /**

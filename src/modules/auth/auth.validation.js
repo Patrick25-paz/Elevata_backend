@@ -68,7 +68,7 @@ const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Z
 
 // Base registration inputs shared by both roles
 const baseRegisterSchema = z.object({
-  email: z.string().trim().email('Invalid email address format'),
+  email: z.string().trim().toLowerCase().email('Invalid email address format'),
   phone: z.string().trim().regex(/^(\+?[0-9\s-]{9,15})$/, 'Phone number must be a valid format (9 to 15 digits)'),
   password: z.string().min(8, 'Password must be at least 8 characters').regex(
     strongPasswordRegex,
@@ -121,12 +121,12 @@ export const registerSchema = z.discriminatedUnion('registrationType', [smeSchem
 
 // Login schema
 export const loginSchema = z.object({
-  email: z.string().trim().email('Invalid email format'),
+  email: z.string().trim().toLowerCase().email('Invalid email format'),
   password: z.string().min(1, 'Password is required')
 });
 
 export const emailSchema = z.object({
-  email: z.string().trim().email('Invalid email address format')
+  email: z.string().trim().toLowerCase().email('Invalid email address format')
 });
 
 export const emailCodeSchema = emailSchema.extend({

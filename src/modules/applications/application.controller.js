@@ -11,6 +11,17 @@ import { uploadMulterFile, deleteObject, getObject } from '../../utils/r2Storage
 const APPLICATION_DOCS_FOLDER = 'private/applications';
 const isR2Key = (storageKey = '') => storageKey.startsWith(`${APPLICATION_DOCS_FOLDER}/`);
 
+/**
+ * Admins review every application; an institution only reviews applications
+ * made to opportunities it published itself.
+ */
+const canReview = (user, opportunity) =>
+  user.role === 'ADMIN' || (user.role === 'FINANCIAL_INSTITUTION' && Boolean(opportunity?.authorId) && opportunity.authorId === user.id);
+
+const assertCanReview = (user, opportunity) => {
+  if (!canReview(user, opportunity)) throw new AppError('Application not found.', 404);
+};
+
 /** Upload every multer file to R2 and attach its object key as `storageKey`. */
 const storeFilesInR2 = async (files = []) => {
   const stored = [];
@@ -373,6 +384,7 @@ class ApplicationController {
 
   async getApplications(req, res) {
     const applications = await prisma.financingApplication.findMany({
+      where: req.user.role === 'ADMIN' ? undefined : { opportunity: { authorId: req.user.id } },
       include: applicationInclude,
       orderBy: { submittedAt: 'desc' }
     });
@@ -399,6 +411,7 @@ class ApplicationController {
       include: applicationInclude
     });
     if (!existing) throw new AppError('Application not found.', 404);
+    assertCanReview(req.user, existing.opportunity);
 
     const notesMeta = parseApplicationNotes(existing.notes);
 
@@ -483,7 +496,7 @@ class ApplicationController {
     if (!existing) throw new AppError('Application not found.', 404);
 
     const isOwner = existing.business.userId === req.user.id;
-    const isFIorAdmin = ['FINANCIAL_INSTITUTION', 'ADMIN'].includes(req.user.role);
+    const isFIorAdmin = canReview(req.user, existing.opportunity);
     if (!isOwner && !isFIorAdmin) {
       throw new AppError('You are not authorized to make or record payments on this application.', 403);
     }
@@ -580,6 +593,7 @@ class ApplicationController {
       include: applicationInclude
     });
     if (!existing) throw new AppError('Application not found.', 404);
+    assertCanReview(req.user, existing.opportunity);
 
     if (existing.status !== 'Approved' && existing.status !== 'Disbursed') {
       throw new AppError('Only Approved applications can be disbursed.', 400);
@@ -634,13 +648,14 @@ class ApplicationController {
   async downloadDocument(req, res) {
     const document = await prisma.applicationDocument.findFirst({
       where: { id: req.params.documentId, applicationId: req.params.id },
-      include: { application: { include: { business: true } } }
+      include: { application: { include: { business: true, opportunity: { select: { authorId: true } } } } }
     });
     if (!document) throw new AppError('Document not found.', 404);
 
     const ownsDocument = document.application.business.userId === req.user.id;
-    const canReview = ['FINANCIAL_INSTITUTION', 'ADMIN'].includes(req.user.role);
-    if (!ownsDocument && !canReview) throw new AppError('You cannot access this document.', 403);
+    if (!ownsDocument && !canReview(req.user, document.application.opportunity)) {
+      throw new AppError('Document not found.', 404);
+    }
 
     res.setHeader('Content-Type', document.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');

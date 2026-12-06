@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import financialDemoController from './financialDemo.controller.js';
+import { authenticate } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
 
 const router = Router();
+
+// Every demo endpoint needs a signed-in user; resetting the demo data is admin-only.
+router.use(authenticate);
 
 // Metadata & seed info
 router.get('/meta', financialDemoController.getDemoMeta);
@@ -31,6 +36,6 @@ router.get('/api-logs', financialDemoController.getApiLogs);
 router.post('/simulate-handshake', financialDemoController.simulateCategoryHandshake);
 
 // Demo Environment Reset
-router.post('/reset', financialDemoController.resetDemo);
+router.post('/reset', authorize('ADMIN'), financialDemoController.resetDemo);
 
 export default router;

@@ -8,6 +8,8 @@ services:
     # If a migration fails, the server does not start and Render marks the deploy as failed.
     startCommand: npm run start:render
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: PORT
         value: 5000
       - key: DATABASE_URL

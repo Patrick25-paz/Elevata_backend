@@ -32,14 +32,20 @@ async function main() {
 
   console.log(`✅ Business categories available: ${businessTypes.length}`);
   
-  const adminEmail = 'admin@elevata.com';
+  // The first admin's credentials come from the environment, never from source code.
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@elevata.com').toLowerCase();
   const existingAdmin = await prisma.user.findUnique({
     where: { email: adminEmail }
   });
 
   if (!existingAdmin) {
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash('Admin@2026', saltRounds);
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+    if (!adminPassword || adminPassword.length < 12) {
+      console.log('ℹ️ Skipping admin creation: set SEED_ADMIN_PASSWORD (12+ characters) to create the first admin.');
+      return;
+    }
+    const saltRounds = 12;
+    const hashedPassword = await bcrypt.hash(adminPassword, saltRounds);
 
     const admin = await prisma.user.create({
       data: {

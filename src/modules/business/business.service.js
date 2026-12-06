@@ -267,8 +267,8 @@ class BusinessService {
     return this._toDashboardProfile(business);
   }
 
-  async getPortfolio() {
-    const businesses = await businessRepository.findPortfolio();
+  async getPortfolio(viewer) {
+    const businesses = await businessRepository.findPortfolio(viewer);
     return businesses.map((business) => this._toDashboardProfile(business));
   }
 

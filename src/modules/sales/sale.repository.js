@@ -68,7 +68,8 @@ class SaleRepository {
       for (const item of items) {
         if (item.productId) {
           const prod = await tx.product.findUnique({ where: { id: item.productId } });
-          if (prod) {
+          // Only adjust stock of this business's own products.
+          if (prod && prod.businessId === businessId) {
             const newQty = Math.max(0, Number(prod.stockQuantity) - (Number(item.quantity) || 0));
             let status = 'In Stock';
             if (newQty <= 0) status = 'Out of Stock';

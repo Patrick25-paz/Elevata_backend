@@ -39,7 +39,7 @@ class BusinessController {
 
   async getPortfolio(req, res, next) {
     try {
-      const businesses = await businessService.getPortfolio();
+      const businesses = await businessService.getPortfolio(req.user);
       return successResponse(res, 'Business portfolio retrieved successfully', { businesses });
     } catch (error) {
       next(error);

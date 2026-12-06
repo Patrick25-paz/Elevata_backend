@@ -6,8 +6,40 @@ import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
 import prisma from '../../config/prisma.js';
 import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
+import { randomInt } from 'crypto';
 
-const passwordResetStore = new Map();
+/** Wrong guesses allowed before an emailed code is thrown away. */
+const MAX_CODE_ATTEMPTS = 5;
+/** Password-reset codes share the EmailVerification table under this key prefix. */
+const resetKey = (email) => `reset:${email}`;
+/** Cryptographically random 6-digit code. */
+const newCode = () => String(randomInt(100000, 1000000));
+
+/**
+ * Checks a submitted code against the stored one, counting wrong guesses.
+ * Throws an AppError when the code is missing, expired, wrong or used up.
+ */
+async function checkStoredCode(key, code, missingMessage) {
+  const record = await prisma.emailVerification.findUnique({ where: { email: key } });
+  if (!record) throw new AppError(missingMessage, 400);
+
+  if (record.expiresAt < new Date()) {
+    await prisma.emailVerification.delete({ where: { email: key } }).catch(() => undefined);
+    throw new AppError('This code has expired. Please request a new one.', 400);
+  }
+
+  if (record.code !== code) {
+    const attempts = record.attempts + 1;
+    if (attempts >= MAX_CODE_ATTEMPTS) {
+      await prisma.emailVerification.delete({ where: { email: key } }).catch(() => undefined);
+      throw new AppError('Too many incorrect attempts. Please request a new code.', 400);
+    }
+    await prisma.emailVerification.update({ where: { email: key }, data: { attempts } });
+    throw new AppError(`Incorrect code. ${MAX_CODE_ATTEMPTS - attempts} attempt(s) left.`, 400);
+  }
+
+  return record;
+}
 
 class AuthService {
   /**
@@ -25,28 +57,13 @@ class AuthService {
       throw new AppError('Email address is already registered', 409);
     }
 
-    // Generate 6-digit verification code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-
+    const code = newCode();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     await prisma.emailVerification.upsert({
       where: { email },
-      update: {
-        code,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-        verified: false
-      },
-      create: {
-        email,
-        code,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-        verified: false
-      }
+      update: { code, expiresAt, verified: false, attempts: 0 },
+      create: { email, code, expiresAt, verified: false, attempts: 0 }
     });
-
-    console.log(`\n=========================================`);
-    console.log(`📧 [EMAIL VERIFICATION] Code for: ${email}`);
-    console.log(`🔑 Verification Code: ${code}`);
-    console.log(`=========================================\n`);
 
     // Send email using Resend
     const subject = 'Verify your email - Elevata';
@@ -85,7 +102,7 @@ class AuthService {
           <!-- Footer -->
           <div style="text-align: center;">
             <p style="font-size: 12px; color: #94a3b8; margin: 0 0 8px 0; line-height: 1.4;">
-              Need help? Contact our support team at <a href="mailto:support@elevata.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">support@elevata.com</a>
+              Need help? Contact our support team at <a href="mailto:info@voltaleltd.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">info@voltaleltd.com</a>
             </p>
             <p style="font-size: 11px; color: #cbd5e1; margin: 0;">
               &copy; 2026 Elevata. All rights reserved.<br />
@@ -97,16 +114,10 @@ class AuthService {
     `;
 
     try {
-      const result = await sendEmail({ to: email, subject, html });
-      console.log(`✅ Verification email queued with Resend id: ${result.id || '(unknown)'}`);
+      await sendEmail({ to: email, subject, html });
     } catch (error) {
-      console.error('❌ Failed to send verification email:', error);
-      const userFriendlyMessage = error.message?.includes('RESEND_API_KEY')
-        ? 'Email service is not configured (RESEND_API_KEY is missing on Render). Please check server environment settings.'
-        : error.message?.includes('domain is not verified')
-        ? 'Email sender domain is not verified on Resend. Verified domain is info@voltaleltd.com.'
-        : `Failed to send verification email: ${error.message || 'Please check your address or try again.'}`;
-      throw new AppError(userFriendlyMessage, 500);
+      console.error('Failed to send verification email:', error.message);
+      throw new AppError('We could not send the verification email. Please check the address or try again later.', 502);
     }
 
     return true;
@@ -122,19 +133,7 @@ class AuthService {
       throw new AppError('Email and verification code are required', 400);
     }
 
-    const verification = await prisma.emailVerification.findUnique({ where: { email } });
-    if (!verification) {
-      throw new AppError('No verification code was sent for this email address', 400);
-    }
-
-    if (verification.expiresAt < new Date()) {
-      await prisma.emailVerification.delete({ where: { email } });
-      throw new AppError('Verification code has expired', 400);
-    }
-
-    if (verification.code !== code) {
-      throw new AppError('Invalid verification code', 400);
-    }
+    await checkStoredCode(email, code, 'No verification code was sent for this email address. Please request one.');
 
     // Mark as verified, extend validity for registration flow
     await prisma.emailVerification.update({
@@ -314,8 +313,8 @@ class AuthService {
         token: newAccessToken,
         refreshToken: newRefreshToken
       };
-    } catch (error) {
-      throw new AppError(error.message || 'Token refresh failed.', 401);
+    } catch {
+      throw new AppError('Your session has expired. Please log in again.', 401);
     }
   }
 
@@ -328,25 +327,19 @@ class AuthService {
       throw new AppError('Email address is required', 400);
     }
 
-    // Check if email exists
+    // Same response whether or not the account exists, so this endpoint
+    // cannot be used to discover which emails are registered.
     const user = await userRepository.findByEmail(email);
-    if (!user) {
-      throw new AppError('Email address is not registered', 404);
-    }
+    if (!user) return true;
 
-    // Generate 6-digit code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-
-    // Store in-memory
-    passwordResetStore.set(email, {
-      code,
-      expiresAt: Date.now() + 10 * 60 * 1000 // 10 minutes
+    const code = newCode();
+    const key = resetKey(user.email);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await prisma.emailVerification.upsert({
+      where: { email: key },
+      update: { code, expiresAt, verified: false, attempts: 0 },
+      create: { email: key, code, expiresAt, verified: false, attempts: 0 }
     });
-
-    console.log(`\n=========================================`);
-    console.log(`🔐 [PASSWORD RESET] Code for: ${email}`);
-    console.log(`🔑 Verification Code: ${code}`);
-    console.log(`=========================================\n`);
 
     // Send email using Resend
     const subject = 'Reset your password - Elevata';
@@ -385,7 +378,7 @@ class AuthService {
           <!-- Footer -->
           <div style="text-align: center;">
             <p style="font-size: 12px; color: #94a3b8; margin: 0 0 8px 0; line-height: 1.4;">
-              Need help? Contact our support team at <a href="mailto:voltale360@gmail.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">voltale360@gmail.com</a>
+              Need help? Contact our support team at <a href="mailto:info@voltaleltd.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">info@voltaleltd.com</a>
             </p>
             <p style="font-size: 11px; color: #cbd5e1; margin: 0;">
               &copy; 2026 Elevata. All rights reserved.<br />
@@ -397,11 +390,10 @@ class AuthService {
     `;
 
     try {
-      const result = await sendEmail({ to: email, subject, html });
-      console.log(`Password reset email queued with Resend id: ${result.id || '(unknown)'}`);
+      await sendEmail({ to: user.email, subject, html });
     } catch (error) {
-      console.error('Failed to send password reset email:', error);
-      throw new AppError('Failed to send password reset email. Please try again.', 500);
+      console.error('Failed to send password reset email:', error.message);
+      throw new AppError('We could not send the reset email. Please try again later.', 502);
     }
 
     return true;
@@ -418,24 +410,12 @@ class AuthService {
       throw new AppError('Email, verification code, and new password are required', 400);
     }
 
-    const resetData = passwordResetStore.get(email);
-    if (!resetData) {
-      throw new AppError('No reset code was sent for this email address', 400);
-    }
-
-    if (resetData.expiresAt < Date.now()) {
-      passwordResetStore.delete(email);
-      throw new AppError('Reset code has expired', 400);
-    }
-
-    if (resetData.code !== code) {
-      throw new AppError('Invalid reset code', 400);
-    }
-
     const user = await userRepository.findByEmail(email);
     if (!user) {
-      throw new AppError('User not found', 404);
+      throw new AppError('Invalid or expired reset code. Please request a new one.', 400);
     }
+    const key = resetKey(user.email);
+    await checkStoredCode(key, code, 'Invalid or expired reset code. Please request a new one.');
 
     // Password strength check
     const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
@@ -443,12 +423,11 @@ class AuthService {
       throw new AppError('Password must be at least 8 characters and contain 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character.', 400);
     }
 
-    // Hash & update password
+    // Hash & update password, and sign out every existing session.
     const hashedPassword = await hashPassword(newPassword);
-    await userRepository.update(user.id, { password: hashedPassword });
+    await userRepository.update(user.id, { password: hashedPassword, refreshToken: null });
 
-    // Clean up reset store
-    passwordResetStore.delete(email);
+    await prisma.emailVerification.delete({ where: { email: key } }).catch(() => undefined);
 
     return true;
   }

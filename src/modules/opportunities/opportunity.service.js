@@ -102,6 +102,16 @@ const mediaUrlsOf = (metadata) => {
   return [meta.bannerImage, meta.imageUrl, meta.guideDocument?.url].filter((url) => keyFromPublicUrl(url));
 };
 
+/** Admins manage every opportunity; an institution only the ones it published. */
+function assertCanManage(opportunity, user) {
+  const allowed = opportunity && (user?.role === 'ADMIN' || (opportunity.authorId && opportunity.authorId === user?.id));
+  if (!allowed) {
+    const error = new Error('Opportunity not found');
+    error.statusCode = 404;
+    throw error;
+  }
+}
+
 class OpportunityService {
 
   /**
@@ -212,13 +222,9 @@ class OpportunityService {
   /**
    * Update an opportunity.
    */
-  async updateOpportunity(id, payload) {
+  async updateOpportunity(id, payload, user) {
     const existing = await opportunityRepository.findById(id);
-    if (!existing) {
-      const error = new Error('Opportunity not found');
-      error.statusCode = 404;
-      throw error;
-    }
+    assertCanManage(existing, user);
 
     const {
       guideDocument: rawGuideDocument,
@@ -264,8 +270,9 @@ class OpportunityService {
   /**
    * Delete an opportunity.
    */
-  async deleteOpportunity(id) {
+  async deleteOpportunity(id, user) {
     const existing = await opportunityRepository.findById(id);
+    assertCanManage(existing, user);
     await opportunityRepository.delete(id);
     if (existing) await Promise.all(mediaUrlsOf(existing.metadata).map(deleteByPublicUrl));
     return { success: true, id };

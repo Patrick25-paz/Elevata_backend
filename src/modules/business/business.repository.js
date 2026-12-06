@@ -49,8 +49,15 @@ class BusinessRepository {
     });
   }
 
-  async findPortfolio() {
+  /**
+   * Businesses visible to a reviewer. Admins see all; an institution only sees
+   * businesses that applied to one of its own opportunities (the SME's consent).
+   */
+  async findPortfolio(viewer) {
     return prisma.business.findMany({
+      where: viewer?.role === 'ADMIN'
+        ? undefined
+        : { applications: { some: { opportunity: { authorId: viewer?.id || '__none__' } } } },
       include: {
         user: { select: { email: true, phone: true, isActive: true, is_approved: true } },
         products: true,

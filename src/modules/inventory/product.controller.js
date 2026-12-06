@@ -19,7 +19,7 @@ class ProductController {
    */
   async getProductById(req, res, next) {
     try {
-      const product = await productService.getProductById(req.params.id);
+      const product = await productService.getProductById(req.user.id, req.params.id);
       return successResponse(res, 'Product retrieved successfully', { product });
     } catch (error) {
       next(error);
@@ -43,7 +43,7 @@ class ProductController {
    */
   async updateProduct(req, res, next) {
     try {
-      const product = await productService.updateProduct(req.params.id, req.body);
+      const product = await productService.updateProduct(req.user.id, req.params.id, req.body);
       return successResponse(res, 'Product updated successfully', { product });
     } catch (error) {
       next(error);
@@ -55,7 +55,7 @@ class ProductController {
    */
   async deleteProduct(req, res, next) {
     try {
-      await productService.deleteProduct(req.params.id);
+      await productService.deleteProduct(req.user.id, req.params.id);
       return successResponse(res, 'Product deleted successfully', null);
     } catch (error) {
       next(error);
@@ -91,7 +91,7 @@ class ProductController {
    */
   async deleteStockIntake(req, res, next) {
     try {
-      await productService.deleteStockIntake(req.params.id);
+      await productService.deleteStockIntake(req.user.id, req.params.id);
       return successResponse(res, 'Stock intake deleted successfully', null);
     } catch (error) {
       next(error);

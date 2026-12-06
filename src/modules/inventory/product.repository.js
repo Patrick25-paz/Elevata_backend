@@ -105,7 +105,8 @@ class ProductRepository {
       for (const item of items) {
         if (item.productId) {
           const prod = await tx.product.findUnique({ where: { id: item.productId } });
-          if (prod) {
+          // Only adjust stock of this business's own products.
+          if (prod && prod.businessId === businessId) {
             const addedQty = Number(item.quantity) || 0;
             const newQty = Number(prod.stockQuantity) + addedQty;
             let status = 'In Stock';

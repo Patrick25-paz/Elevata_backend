@@ -50,7 +50,7 @@ class AuthController {
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7d
       });
 
-      return successResponse(res, 'Business registered successfully', result, 210);
+      return successResponse(res, 'Business registered successfully', result, 201);
     } catch (error) {
       next(error);
     }
@@ -148,7 +148,7 @@ class AuthController {
     try {
       const { email } = req.body;
       await authService.sendPasswordResetCode(email);
-      return successResponse(res, 'Password reset code sent successfully', null);
+      return successResponse(res, 'If an account exists for this email, a reset code has been sent.', null);
     } catch (error) {
       next(error);
     }

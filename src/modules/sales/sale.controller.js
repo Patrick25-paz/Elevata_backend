@@ -19,7 +19,7 @@ class SaleController {
    */
   async getSaleById(req, res, next) {
     try {
-      const sale = await saleService.getSaleById(req.params.id);
+      const sale = await saleService.getSaleById(req.user.id, req.params.id);
       return successResponse(res, 'Sale retrieved successfully', { sale });
     } catch (error) {
       next(error);
@@ -43,7 +43,7 @@ class SaleController {
    */
   async deleteSale(req, res, next) {
     try {
-      await saleService.deleteSale(req.params.id);
+      await saleService.deleteSale(req.user.id, req.params.id);
       return successResponse(res, 'Sale deleted successfully', null);
     } catch (error) {
       next(error);

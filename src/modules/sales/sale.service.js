@@ -55,9 +55,10 @@ class SaleService {
   /**
    * Get single sale by ID
    */
-  async getSaleById(id) {
+  async getSaleById(userId, id) {
     const sale = await saleRepository.findById(id);
-    if (!sale) {
+    const businessId = await this.getBusinessId(userId);
+    if (!sale || !businessId || sale.businessId !== businessId) {
       throw new AppError('Sale record not found', 404);
     }
     return sale;
@@ -97,11 +98,8 @@ class SaleService {
   /**
    * Delete sale record
    */
-  async deleteSale(id) {
-    const existing = await saleRepository.findById(id);
-    if (!existing) {
-      throw new AppError('Sale record not found', 404);
-    }
+  async deleteSale(userId, id) {
+    await this.getSaleById(userId, id);
     return saleRepository.deleteSale(id);
   }
 }

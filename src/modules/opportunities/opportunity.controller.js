@@ -65,7 +65,7 @@ class OpportunityController {
   async updateOpportunity(req, res) {
     try {
       const { id } = req.params;
-      const updated = await opportunityService.updateOpportunity(id, req.body);
+      const updated = await opportunityService.updateOpportunity(id, req.body, req.user);
       return successResponse(res, 'Opportunity updated successfully', updated);
     } catch (err) {
       return errorResponse(res, err.message || 'Failed to update opportunity', err.statusCode || 400);
@@ -78,7 +78,7 @@ class OpportunityController {
   async deleteOpportunity(req, res) {
     try {
       const { id } = req.params;
-      const result = await opportunityService.deleteOpportunity(id);
+      const result = await opportunityService.deleteOpportunity(id, req.user);
       return successResponse(res, 'Opportunity deleted successfully', result);
     } catch (err) {
       return errorResponse(res, err.message || 'Failed to delete opportunity', err.statusCode || 400);

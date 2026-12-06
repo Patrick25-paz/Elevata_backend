@@ -1,5 +1,17 @@
+import { AppError } from '../../utils/errors.js';
 import feedbackService from './feedback.service.js';
 import { successResponse, createdResponse } from '../../utils/response.js';
+
+/**
+ * Loads a ticket the user may see: admins see all, everyone else only their own.
+ * Answers "not found" for other people's tickets so ids cannot be probed.
+ */
+async function loadVisibleTicket(id, user) {
+  const ticket = await feedbackService.getTicketById(id);
+  const owns = ticket && (ticket.senderId === user.id || (ticket.senderEmail && ticket.senderEmail === user.email));
+  if (!ticket || (user.role !== 'ADMIN' && !owns)) throw new AppError('Feedback ticket not found', 404);
+  return ticket;
+}
 
 class FeedbackController {
   /**
@@ -9,7 +21,7 @@ class FeedbackController {
     try {
       const { role, status, priority, senderId, search } = req.query;
 
-      const isNonAdmin = req.user?.role && req.user.role !== 'ADMIN';
+      const isNonAdmin = req.user.role !== 'ADMIN';
 
       const filters = {
         role: isNonAdmin ? req.user.role : role,
@@ -32,8 +44,7 @@ class FeedbackController {
    */
   async getTicketById(req, res, next) {
     try {
-      const { id } = req.params;
-      const ticket = await feedbackService.getTicketById(id);
+      const ticket = await loadVisibleTicket(req.params.id, req.user);
       return successResponse(res, 'Feedback ticket retrieved successfully', ticket);
     } catch (err) {
       next(err);
@@ -45,11 +56,12 @@ class FeedbackController {
    */
   async createTicket(req, res, next) {
     try {
+      // Who sent it always comes from the signed-in account, never from the request body.
       const payload = {
         ...req.body,
-        senderId: req.body.senderId || req.user?.id,
-        senderRole: req.body.senderRole || req.user?.role || 'BUSINESS',
-        senderEmail: req.body.senderEmail || req.user?.email
+        senderId: req.user.id,
+        senderRole: req.user.role,
+        senderEmail: req.user.email
       };
 
       const newTicket = await feedbackService.createTicket(payload);
@@ -64,14 +76,14 @@ class FeedbackController {
    */
   async addMessage(req, res, next) {
     try {
-      const { id } = req.params;
+      const ticket = await loadVisibleTicket(req.params.id, req.user);
       const payload = {
         ...req.body,
-        senderId: req.body.senderId || req.user?.id,
-        senderRole: req.body.senderRole || req.user?.role || 'BUSINESS'
+        senderId: req.user.id,
+        senderRole: req.user.role
       };
 
-      const updatedTicket = await feedbackService.addMessage(id, payload);
+      const updatedTicket = await feedbackService.addMessage(ticket.id, payload);
       return successResponse(res, 'Message added successfully', updatedTicket);
     } catch (err) {
       next(err);
@@ -111,10 +123,8 @@ class FeedbackController {
    */
   async markAsRead(req, res, next) {
     try {
-      const { id } = req.params;
-      const { role } = req.body;
-      const viewerRole = role || req.user?.role || 'BUSINESS';
-      await feedbackService.markAsRead(id, viewerRole);
+      const ticket = await loadVisibleTicket(req.params.id, req.user);
+      await feedbackService.markAsRead(ticket.id, req.user.role === 'ADMIN' ? 'ADMIN' : req.user.role);
       return successResponse(res, 'Marked as read successfully');
     } catch (err) {
       next(err);

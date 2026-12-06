@@ -17,8 +17,9 @@ class UserRepository {
    * @param {string} email - User email
    */
   async findByEmail(email) {
-    return prisma.user.findUnique({
-      where: { email },
+    // Case-insensitive: older accounts may have been stored with capital letters.
+    return prisma.user.findFirst({
+      where: { email: { equals: String(email || '').trim(), mode: 'insensitive' } },
       include: { business: true, financialInstitution: true }
     });
   }

@@ -2,6 +2,10 @@ import { randomBytes } from 'node:crypto';
 import prisma from '../../config/prisma.js';
 import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
+import { uploadMulterFile, deleteObject, getObject } from '../../utils/r2Storage.js';
+
+// Complaint evidence is private: stored under private/ and only streamed to admins.
+const COMPLAINT_EVIDENCE_FOLDER = 'private/complaints';
 
 const INTERNAL_RECIPIENT = 'info@voltaleltd.com';
 
@@ -24,7 +28,11 @@ class ComplaintService {
   async createComplaint({ user, data, file }) {
     if (data.website) throw new AppError('Unable to process this submission.', 400);
 
-    const complaint = await prisma.complaint.create({
+    const stored = file ? await uploadMulterFile(file, COMPLAINT_EVIDENCE_FOLDER) : null;
+
+    let complaint;
+    try {
+      complaint = await prisma.complaint.create({
       data: {
         referenceNumber: referenceNumber(),
         submittedById: user.id,
@@ -39,10 +47,14 @@ class ComplaintService {
         subject: data.subject,
         description: data.description,
         preferredResolution: data.preferredResolution || null,
-        evidence: file ? { create: { fileName: file.originalname, mimeType: file.mimetype, sizeBytes: file.size, content: file.buffer } } : undefined,
+        evidence: stored ? { create: { fileName: file.originalname, mimeType: file.mimetype, sizeBytes: file.size, storageKey: stored.key } } : undefined,
         auditEvents: { create: { actorId: user.id, action: 'Complaint submitted', toStatus: 'Received' } }
       }
-    });
+      });
+    } catch (error) {
+      if (stored) await deleteObject(stored.key);
+      throw error;
+    }
 
     const summary = complaintSummary(complaint);
     const subject = `[Elevata Complaint] ${complaint.category} – ${complaint.referenceNumber}`;
@@ -114,7 +126,14 @@ class ComplaintService {
   async getEvidence(complaintId, evidenceId) {
     const evidence = await prisma.complaintEvidence.findFirst({ where: { id: evidenceId, complaintId } });
     if (!evidence) throw new AppError('Evidence not found.', 404);
-    return evidence;
+    if (evidence.content || !evidence.storageKey) return evidence; // legacy DB bytes
+    let object;
+    try {
+      object = await getObject(evidence.storageKey);
+    } catch {
+      throw new AppError('The stored evidence file is unavailable.', 404);
+    }
+    return { ...evidence, stream: object.Body, contentLength: object.ContentLength };
   }
 }
 

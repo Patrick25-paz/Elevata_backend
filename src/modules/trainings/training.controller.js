@@ -1,6 +1,17 @@
 import trainingService from './training.service.js';
 import livekitService from './livekit.service.js';
 import { successResponse, errorResponse } from '../../utils/response.js';
+import trainingRepository from './training.repository.js';
+
+/** The institution that published a training (or an admin) runs it. */
+async function isTrainingHost(trainingId, user) {
+  if (user?.role === 'ADMIN') return true;
+  if (user?.role !== 'FINANCIAL_INSTITUTION') return false;
+  const training = await trainingRepository.findById(trainingId);
+  return Boolean(training?.authorId && training.authorId === user.id);
+}
+
+const notAllowed = (res) => errorResponse(res, 'Training not found', 404);
 
 class TrainingController {
   /**
@@ -54,6 +65,7 @@ class TrainingController {
   async updateTraining(req, res) {
     try {
       const { id } = req.params;
+      if (!(await isTrainingHost(id, req.user))) return notAllowed(res);
       const updated = await trainingService.updateTraining(id, req.body);
       return successResponse(res, 'Training schedule updated successfully', updated);
     } catch (err) {
@@ -68,6 +80,7 @@ class TrainingController {
   async deleteTraining(req, res) {
     try {
       const { id } = req.params;
+      if (!(await isTrainingHost(id, req.user))) return notAllowed(res);
       await trainingService.deleteTraining(id);
       return successResponse(res, 'Training session deleted successfully', { id });
     } catch (err) {
@@ -122,6 +135,10 @@ class TrainingController {
     try {
       const { id } = req.params;
       const { status, attendees, chatMessages, liveState } = req.body;
+      // Only the host may start/stop the session or change its live state.
+      if ((status !== undefined || liveState !== undefined) && !(await isTrainingHost(id, req.user))) {
+        return errorResponse(res, 'Only the host can control this live session.', 403);
+      }
       const updated = await trainingService.syncLiveRoom(id, { status, attendees, chatMessages, liveState });
       return successResponse(res, 'Live room state synchronized', updated);
     } catch (err) {
@@ -174,7 +191,7 @@ class TrainingController {
         });
       }
       const { participantName } = req.body || {};
-      const isHost = req.user?.role === 'FINANCIAL_INSTITUTION' || req.user?.role === 'ADMIN';
+      const isHost = await isTrainingHost(id, req.user);
       const resolvedParticipantId = req.user?.id;
       const resolvedParticipantName = participantName || req.user?.name || req.user?.email;
 

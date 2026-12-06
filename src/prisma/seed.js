@@ -1,26 +1,14 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
-import { DEFAULT_TEMPLATES } from '../modules/categories/categoryTemplates.js';
+import { DEFAULT_TEMPLATES, SECTOR_GROUPS } from '../modules/categories/categoryTemplates.js';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log(' Starting database seeding...');
 
-  const businessTypes = [
-    'Retail & Wholesale',
-    'Agriculture & Agribusiness',
-    'Food Services & Hospitality',
-    'Manufacturing & Production',
-    'Construction & Real Estate',
-    'Transport & Logistics',
-    'Technology & Digital Services',
-    'Professional Services',
-    'Health & Personal Care',
-    'Education & Training',
-    'Tourism & Creative Industries',
-    'Other Services'
-  ];
+  // Sector groups, in display order (sub-types live inside each group's template).
+  const businessTypes = SECTOR_GROUPS;
 
   for (const [index, businessType] of businessTypes.entries()) {
     const defaults = DEFAULT_TEMPLATES[businessType] || {};
@@ -44,14 +32,20 @@ async function main() {
 
   console.log(`✅ Business categories available: ${businessTypes.length}`);
   
-  const adminEmail = 'admin@elevata.com';
+  // The first admin's credentials come from the environment, never from source code.
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@elevata.com').toLowerCase();
   const existingAdmin = await prisma.user.findUnique({
     where: { email: adminEmail }
   });
 
   if (!existingAdmin) {
-    const saltRounds = 10;
-    const hashedPassword = await bcrypt.hash('Admin@2026', saltRounds);
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+    if (!adminPassword || adminPassword.length < 12) {
+      console.log('ℹ️ Skipping admin creation: set SEED_ADMIN_PASSWORD (12+ characters) to create the first admin.');
+      return;
+    }
+    const saltRounds = 12;
+    const hashedPassword = await bcrypt.hash(adminPassword, saltRounds);
 
     const admin = await prisma.user.create({
       data: {

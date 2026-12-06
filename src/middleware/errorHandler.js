@@ -28,7 +28,7 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   if (err.type === 'entity.too.large' || err.message === 'request entity too large') {
-    return errorResponse(res, 'The uploaded payload or document exceeds the allowed size limit (50 MB).', [], 413);
+    return errorResponse(res, 'The request is too large.', [], 413);
   }
 
   if (err.name === 'MulterError') {

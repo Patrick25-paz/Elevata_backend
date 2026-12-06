@@ -99,10 +99,19 @@ router.patch(
   applicationController.updateStatus
 );
 
+// Borrower submits a repayment for confirmation, or the lender records one it received.
 router.post(
   '/:id/payments',
   authenticate,
   applicationController.createPayment
+);
+
+// Lender confirms receipt of (or rejects) a repayment the borrower submitted.
+router.patch(
+  '/:id/payments/:paymentId/review',
+  authenticate,
+  authorize('FINANCIAL_INSTITUTION', 'ADMIN'),
+  applicationController.reviewPayment
 );
 
 router.post(

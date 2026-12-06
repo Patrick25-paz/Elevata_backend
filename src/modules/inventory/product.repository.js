@@ -72,7 +72,7 @@ class ProductRepository {
   /**
    * Create stock intake transaction with copied line items
    */
-  async createStockIntake(businessId, supplier, items, invoiceNumber, notes, date) {
+  async createStockIntake(businessId, supplier, items, invoiceNumber, notes, date, link = {}) {
     const totalAmount = items.reduce((sum, item) => sum + (Number(item.quantity) * Number(item.unitPrice)), 0);
 
     return prisma.$transaction(async (tx) => {
@@ -84,6 +84,8 @@ class ProductRepository {
           invoiceNumber,
           totalAmount,
           notes,
+          // Only sent when linked, so unlinked purchases work before the projects migration is applied.
+          ...(link.projectId ? { projectId: link.projectId, milestoneId: link.milestoneId || null } : {}),
           ...(date ? { createdAt: new Date(date) } : {}),
           items: {
             create: items.map(item => ({
@@ -103,7 +105,8 @@ class ProductRepository {
       for (const item of items) {
         if (item.productId) {
           const prod = await tx.product.findUnique({ where: { id: item.productId } });
-          if (prod) {
+          // Only adjust stock of this business's own products.
+          if (prod && prod.businessId === businessId) {
             const addedQty = Number(item.quantity) || 0;
             const newQty = Number(prod.stockQuantity) + addedQty;
             let status = 'In Stock';

@@ -1,6 +1,7 @@
 import productRepository from './product.repository.js';
 import businessService from '../business/business.service.js';
 import { AppError } from '../../utils/errors.js';
+import { resolveProjectLink } from '../projects/project.service.js';
 
 class ProductService {
   /**
@@ -14,6 +15,15 @@ class ProductService {
   /**
    * List all products for user's business
    */
+  /** Returns the record when it belongs to the user's business; otherwise "not found". */
+  async assertOwned(userId, record, notFoundMessage) {
+    const businessId = await this.getBusinessId(userId);
+    if (!record || !businessId || record.businessId !== businessId) {
+      throw new AppError(notFoundMessage, 404);
+    }
+    return record;
+  }
+
   async getProducts(userId) {
     const businessId = await this.getBusinessId(userId);
     if (!businessId) {
@@ -25,12 +35,9 @@ class ProductService {
   /**
    * Get single product by ID
    */
-  async getProductById(id) {
+  async getProductById(userId, id) {
     const product = await productRepository.findById(id);
-    if (!product) {
-      throw new AppError('Product not found', 404);
-    }
-    return product;
+    return this.assertOwned(userId, product, 'Product not found');
   }
 
   /**
@@ -78,11 +85,8 @@ class ProductService {
   /**
    * Update existing product
    */
-  async updateProduct(id, data) {
-    const existing = await productRepository.findById(id);
-    if (!existing) {
-      throw new AppError('Product not found', 404);
-    }
+  async updateProduct(userId, id, data) {
+    const existing = await this.assertOwned(userId, await productRepository.findById(id), 'Product not found');
 
     const qty = data.stockQuantity !== undefined ? Number(data.stockQuantity) : existing.stockQuantity;
     const reorder = data.reorderLevel !== undefined ? Number(data.reorderLevel) : (existing.reorderLevel || 5);
@@ -109,11 +113,8 @@ class ProductService {
   /**
    * Delete product
    */
-  async deleteProduct(id) {
-    const existing = await productRepository.findById(id);
-    if (!existing) {
-      throw new AppError('Product not found', 404);
-    }
+  async deleteProduct(userId, id) {
+    await this.assertOwned(userId, await productRepository.findById(id), 'Product not found');
     return productRepository.delete(id);
   }
 
@@ -122,13 +123,15 @@ class ProductService {
    */
   async recordStockIntake(userId, payload) {
     const businessId = await this.getBusinessId(userId);
-    const { supplier, items, invoiceNumber, notes, date } = payload;
+    const { supplier, items, invoiceNumber, notes, date, projectId, milestoneId } = payload;
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       throw new AppError('At least one item is required for stock intake', 400);
     }
 
-    return productRepository.createStockIntake(businessId, supplier, items, invoiceNumber, notes, date);
+    // Optional link to an open project / milestone (e.g. raw materials bought for it).
+    const link = await resolveProjectLink(businessId, projectId, milestoneId);
+    return productRepository.createStockIntake(businessId, supplier, items, invoiceNumber, notes, date, link);
   }
 
   /**
@@ -143,11 +146,8 @@ class ProductService {
   /**
    * Delete stock intake record
    */
-  async deleteStockIntake(id) {
-    const existing = await prisma.inventoryTransaction.findUnique({ where: { id } });
-    if (!existing) {
-      throw new AppError('Stock intake record not found', 404);
-    }
+  async deleteStockIntake(userId, id) {
+    await this.assertOwned(userId, await prisma.inventoryTransaction.findUnique({ where: { id } }), 'Stock intake record not found');
     return productRepository.deleteStockIntake(id);
   }
 }

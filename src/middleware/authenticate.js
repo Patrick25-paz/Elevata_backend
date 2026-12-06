@@ -37,16 +37,27 @@ export const authenticate = async (req, res, next) => {
       throw new AppError('Your account has been deactivated. Please contact support.', 401);
     }
 
-    // 4. Attach active user summary to the request object
+    // 4. Financial institutions see other people's data, so they must be approved by an
+    //    admin first. Until then they can only read their own profile and sign out.
+    if (user.role === 'FINANCIAL_INSTITUTION' && !user.is_approved && !PENDING_ALLOWED.has(req.originalUrl.split('?')[0])) {
+      return next(new AppError('Your institution account is awaiting approval by the Elevata team.', 403));
+    }
+
+    // 5. Attach active user summary to the request object
     req.user = {
       id: user.id,
       email: user.email,
-      role: user.role
+      role: user.role,
+      isApproved: Boolean(user.is_approved)
     };
 
     next();
   } catch (error) {
-    console.error('🔓 JWT Authentication error:', error.message);
-    next(new AppError(error.message || 'Authentication failed.', 401));
+    if (error instanceof AppError) return next(error);
+    // Never echo JWT library messages ("jwt malformed", "invalid signature") to clients.
+    next(new AppError(error.name === 'TokenExpiredError' ? 'Your session has expired. Please log in again.' : 'Authentication failed. Please log in.', 401));
   }
 };
+
+/** Routes an institution account may use while it is awaiting approval. */
+const PENDING_ALLOWED = new Set(['/api/users/profile', '/api/auth/logout']);

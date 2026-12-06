@@ -11,8 +11,9 @@ class UserService {
     if (!user) {
       throw new AppError('User not found', 404);
     }
-    // Omit sensitive data like password
-    const { password, ...userWithoutPassword } = user;
+    // Omit sensitive data (password hash and the stored refresh token)
+    // eslint-disable-next-line no-unused-vars
+    const { password, refreshToken, ...userWithoutPassword } = user;
     return userWithoutPassword;
   }
 

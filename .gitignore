@@ -1,3 +1,7 @@
 .env
 /node_modules
 /uploads
+# Raw Rwanda boundary geojson (266 MB; GitHub rejects files over 100 MB).
+# Only the generated names file (frontend/src/data/rwandaLocations.json) is committed;
+# rebuild it with: node scripts/buildRwandaLocations.js
+/data/rwa_locations/

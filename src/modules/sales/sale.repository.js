@@ -47,6 +47,7 @@ class SaleRepository {
           paymentStatus: paymentStatus || 'Completed',
           paymentMethod: paymentMethod || 'Cash',
           notes: notes || null,
+          details: payload.details || undefined,
           ...(payload.date ? { createdAt: new Date(payload.date) } : {}),
           items: {
             create: items.map(item => ({
@@ -55,7 +56,8 @@ class SaleRepository {
               unit: item.unit || 'pcs',
               quantity: Number(item.quantity) || 1,
               unitPrice: Number(item.unitPrice || item.price) || 0,
-              total: (Number(item.quantity) || 1) * (Number(item.unitPrice || item.price) || 0)
+              total: (Number(item.quantity) || 1) * (Number(item.unitPrice || item.price) || 0),
+              details: item.details || undefined
             }))
           }
         },
@@ -66,7 +68,8 @@ class SaleRepository {
       for (const item of items) {
         if (item.productId) {
           const prod = await tx.product.findUnique({ where: { id: item.productId } });
-          if (prod) {
+          // Only adjust stock of this business's own products.
+          if (prod && prod.businessId === businessId) {
             const newQty = Math.max(0, Number(prod.stockQuantity) - (Number(item.quantity) || 0));
             let status = 'In Stock';
             if (newQty <= 0) status = 'Out of Stock';

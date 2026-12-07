@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import prisma from '../../config/prisma.js';
 import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
+import { renderEmail, paragraph, highlight, detailsTable } from '../../utils/emailTemplate.js';
 import { uploadMulterFile, deleteObject, getObject } from '../../utils/r2Storage.js';
 
 // Complaint evidence is private: stored under private/ and only streamed to admins.
@@ -9,20 +10,49 @@ const COMPLAINT_EVIDENCE_FOLDER = 'private/complaints';
 
 const INTERNAL_RECIPIENT = 'info@voltaleltd.com';
 
-const escapeHtml = (value = '') => String(value)
-  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;').replaceAll("'", '&#039;');
-
 const referenceNumber = () => {
   const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
   return `ELV-${date}-${randomBytes(4).toString('hex').toUpperCase()}`;
 };
 
-const complaintSummary = (complaint) => `
-  <table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:14px">
-    ${[['Complaint Reference', complaint.referenceNumber], ['Submitted', complaint.submittedAt.toISOString()], ['Full Name', complaint.fullName], ['Email', complaint.email], ['Phone', complaint.phone], ['Organization', complaint.organizationName], ['Role', complaint.role], ['Category', complaint.category], ['Related Institution / Provider', complaint.relatedInstitution], ['Transaction / Application ID', complaint.transactionReference], ['Subject', complaint.subject], ['Preferred Resolution', complaint.preferredResolution]].map(([label, value]) => value ? `<tr><th style="text-align:left;padding:8px;border:1px solid #e2e8f0;background:#f8fafc">${escapeHtml(label)}</th><td style="padding:8px;border:1px solid #e2e8f0">${escapeHtml(value)}</td></tr>` : '').join('')}
-    <tr><th style="text-align:left;padding:8px;border:1px solid #e2e8f0;background:#f8fafc">Description</th><td style="padding:8px;border:1px solid #e2e8f0;white-space:pre-wrap">${escapeHtml(complaint.description)}</td></tr>
-  </table>`;
+const complaintRows = (complaint) => [
+  ['Complaint Reference', complaint.referenceNumber],
+  ['Submitted', complaint.submittedAt.toISOString()],
+  ['Full Name', complaint.fullName],
+  ['Email', complaint.email],
+  ['Phone', complaint.phone],
+  ['Organization', complaint.organizationName],
+  ['Role', complaint.role],
+  ['Category', complaint.category],
+  ['Related Institution / Provider', complaint.relatedInstitution],
+  ['Transaction / Application ID', complaint.transactionReference],
+  ['Subject', complaint.subject],
+  ['Preferred Resolution', complaint.preferredResolution],
+  ['Description', complaint.description]
+];
+
+const internalComplaintEmail = (complaint, { retry = false } = {}) => renderEmail({
+  eyebrow: retry ? 'Delivery retry' : 'Support desk',
+  title: retry ? 'Complaint delivery retry' : 'New complaint received',
+  preheader: `${complaint.category} complaint ${complaint.referenceNumber}`,
+  content: [
+    paragraph(`A complaint has been submitted through Elevata and is waiting for review.`),
+    detailsTable(complaintRows(complaint)),
+    paragraph('Supporting evidence is stored securely in the Elevata complaint record and is not attached to this email.', { muted: true, size: 13 })
+  ].join('')
+});
+
+const acknowledgementEmail = (complaint) => renderEmail({
+  eyebrow: 'Elevata Support',
+  title: 'Your complaint has been received',
+  preheader: `Reference ${complaint.referenceNumber} - we are reviewing your concern.`,
+  content: [
+    paragraph('Thank you for contacting Elevata Support. Your complaint has been recorded and our team will review it.'),
+    highlight('Complaint reference', complaint.referenceNumber),
+    paragraph('We will contact you about the next steps. Please keep this reference number for any future communication.'),
+    paragraph('For urgent assistance, call <strong style="color:#0f172a;">+250 791 689 396</strong>.', { muted: true, size: 13 })
+  ].join('')
+});
 
 class ComplaintService {
   async createComplaint({ user, data, file }) {
@@ -56,10 +86,9 @@ class ComplaintService {
       throw error;
     }
 
-    const summary = complaintSummary(complaint);
     const subject = `[Elevata Complaint] ${complaint.category} – ${complaint.referenceNumber}`;
-    const internalHtml = `<div style="font-family:Arial,sans-serif"><h2>New Elevata complaint</h2>${summary}<p>Supporting evidence is stored securely in the Elevata complaint record and is not attached to this email.</p></div>`;
-    const acknowledgementHtml = `<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>Your complaint has been received</h2><p>Thank you for contacting Elevata Support. Your complaint has been recorded for review.</p><p><strong>Complaint Reference:</strong> ${escapeHtml(complaint.referenceNumber)}</p><p>Our team will review your concern and contact you regarding the next steps. Please keep your reference number for future communication.</p><p>For urgent assistance, contact <a href="mailto:info@voltaleltd.com">info@voltaleltd.com</a> or +250 791 689 396.</p></div>`;
+    const internalHtml = internalComplaintEmail(complaint);
+    const acknowledgementHtml = acknowledgementEmail(complaint);
 
     let internalStatus = 'Sent';
     let acknowledgementStatus = 'Sent';
@@ -107,8 +136,8 @@ class ComplaintService {
     if (!complaint) throw new AppError('Complaint not found.', 404);
 
     const subject = `[Elevata Complaint] ${complaint.category} – ${complaint.referenceNumber}`;
-    const internalHtml = `<div style="font-family:Arial,sans-serif"><h2>Complaint delivery retry</h2>${complaintSummary(complaint)}<p>Supporting evidence is stored securely in the Elevata complaint record.</p></div>`;
-    const acknowledgementHtml = `<div style="font-family:Arial,sans-serif;line-height:1.6"><h2>Your complaint has been received</h2><p>Thank you for contacting Elevata Support. Your complaint has been recorded for review.</p><p><strong>Complaint Reference:</strong> ${escapeHtml(complaint.referenceNumber)}</p><p>Our team will review your concern and contact you regarding the next steps. Please keep your reference number for future communication.</p><p>For urgent assistance, contact <a href="mailto:info@voltaleltd.com">info@voltaleltd.com</a> or +250 791 689 396.</p></div>`;
+    const internalHtml = internalComplaintEmail(complaint, { retry: true });
+    const acknowledgementHtml = acknowledgementEmail(complaint);
     let internalStatus = complaint.emailDeliveryStatus;
     let acknowledgementStatus = complaint.acknowledgementStatus;
     let deliveryError = null;

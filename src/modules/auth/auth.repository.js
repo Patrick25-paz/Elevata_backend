@@ -29,6 +29,7 @@ class AuthRepository {
           ownerName: businessData.ownerName,
           businessType: businessData.businessType,
           businessSubType: businessData.businessSubType || null,
+          businessSubTypes: businessData.businessSubTypes || [],
           province: businessData.province,
           district: businessData.district,
           sector: businessData.sector,

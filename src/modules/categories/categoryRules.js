@@ -38,3 +38,16 @@ export const assertSelectableSubType = async (businessType, subType) => {
   if (!match) throw new AppError(`"${requested}" is not a kind of business offered under "${businessType}".`, 400);
   return match.key;
 };
+
+/**
+ * Checks a list of sub-type keys (a business can do several things inside its group).
+ * Returns the canonical keys in the order given, without duplicates.
+ */
+export const assertSelectableSubTypes = async (businessType, subTypes) => {
+  const keys = [];
+  for (const requested of Array.isArray(subTypes) ? subTypes : []) {
+    const key = await assertSelectableSubType(businessType, requested);
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+};

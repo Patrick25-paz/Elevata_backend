@@ -53,7 +53,8 @@ model Business {
   businessName    String
   ownerName       String
   businessType    String
-  businessSubType String? // Sub-type key within the sector group, e.g. "car_rental" (see categoryTemplates.js)
+  businessSubType String? // Main sub-type key within the sector group, e.g. "car_rental" (see categoryTemplates.js); drives the template
+  businessSubTypes String[] @default([]) // Every sub-type the business does; the first is businessSubType
   province        String
   district        String
   sector          String

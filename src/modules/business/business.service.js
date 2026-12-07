@@ -1,7 +1,7 @@
 import businessRepository from './business.repository.js';
 import userRepository from '../users/user.repository.js';
 import { AppError } from '../../utils/errors.js';
-import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
+import { assertSelectableBusinessType, assertSelectableSubTypes } from '../categories/categoryRules.js';
 import { classifyCashIn, classifyCashOut, intakePaymentMethod, isSettled } from '../../utils/ledgerClassification.js';
 import { resolveProjectLink } from '../projects/project.service.js';
 
@@ -124,6 +124,7 @@ class BusinessService {
       sector: business.businessType,
       businessType: business.businessType,
       businessSubType: business.businessSubType || null,
+      businessSubTypes: business.businessSubTypes?.length ? business.businessSubTypes : (business.businessSubType ? [business.businessSubType] : []),
       email: business.user.email,
       phone: business.user.phone,
       healthScore,
@@ -195,6 +196,7 @@ class BusinessService {
       ownerName,
       businessType,
       businessSubType,
+      businessSubTypes,
       province,
       district,
       sector,
@@ -214,12 +216,18 @@ class BusinessService {
     if (typeChanged) {
       coreUpdate.businessType = await assertSelectableBusinessType(businessType);
     }
-    if (businessSubType !== undefined || typeChanged) {
-      // A sub-type only makes sense inside its group, so changing group without one clears it.
-      coreUpdate.businessSubType = await assertSelectableSubType(
+    if (businessSubTypes !== undefined || businessSubType !== undefined || typeChanged) {
+      // Sub-types only make sense inside their group, so changing group without any clears them.
+      // A single businessSubType (profile page) becomes the main one and keeps the others.
+      const kept = typeChanged ? [] : (existingBusiness.businessSubTypes || []);
+      const requested = businessSubTypes !== undefined
+        ? businessSubTypes
+        : businessSubType ? [businessSubType, ...kept] : [];
+      coreUpdate.businessSubTypes = await assertSelectableSubTypes(
         coreUpdate.businessType || existingBusiness.businessType,
-        businessSubType === undefined ? null : businessSubType
+        requested
       );
+      coreUpdate.businessSubType = coreUpdate.businessSubTypes[0] || null;
     }
     if (province !== undefined) coreUpdate.province = province;
     if (district !== undefined) coreUpdate.district = district;

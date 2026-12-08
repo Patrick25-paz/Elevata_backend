@@ -9,6 +9,8 @@
 
 const SITE_URL = 'https://elevata.voltaleltd.com';
 const LOGO_URL = 'https://res.cloudinary.com/vamxvage/image/upload/v1786182605/elevata_logo_new_nrtjnj.png';
+/** Blue Elevata mark (transparent PNG, 227x187); shown on a white tile in the blue header. */
+export const ACCOUNT_LOGO_URL = 'https://res.cloudinary.com/vamxvage/image/upload/v1795691025/elevata_yiwnoa.png';
 const SUPPORT_EMAIL = 'info@voltaleltd.com';
 
 const C = {
@@ -74,8 +76,9 @@ export const detailsTable = (rows) => `
  * @param {string} [p.eyebrow] - Small uppercase label above the heading (plain text)
  * @param {string} [p.preheader] - Inbox preview text (plain text)
  * @param {string} p.content - Body markup (trusted HTML built with the helpers above)
+ * @param {string} [p.logoUrl] - Blue logo to show on a white tile instead of the default logo
  */
-export function renderEmail({ title, eyebrow, preheader = '', content }) {
+export function renderEmail({ title, eyebrow, preheader = '', content, logoUrl }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -104,7 +107,9 @@ export function renderEmail({ title, eyebrow, preheader = '', content }) {
               <a href="${SITE_URL}/home" style="text-decoration:none;">
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
                   <tr>
-                    <td valign="middle" style="padding-right:12px;"><img src="${LOGO_URL}" width="36" height="36" alt="Elevata" style="display:block;border:0;width:36px;height:36px;" /></td>
+                    <td valign="middle" style="padding-right:12px;">${logoUrl
+                      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td align="center" valign="middle" width="48" height="48" style="width:48px;height:48px;background:#ffffff;"><img src="${logoUrl}" width="39" height="32" alt="Elevata" style="display:block;border:0;width:39px;height:32px;margin:0 auto;" /></td></tr></table>`
+                      : `<img src="${LOGO_URL}" width="36" height="36" alt="Elevata" style="display:block;border:0;width:36px;height:36px;" />`}</td>
                     <td valign="middle" style="font-family:${HEADING_FONT};font-size:22px;font-weight:700;letter-spacing:-0.02em;color:#ffffff;">Elevata</td>
                   </tr>
                 </table>

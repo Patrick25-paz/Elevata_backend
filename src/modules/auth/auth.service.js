@@ -4,7 +4,7 @@ import { hashPassword, comparePassword } from '../../utils/hash.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
 import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
-import { renderEmail, paragraph, codeBlock } from '../../utils/emailTemplate.js';
+import { renderEmail, paragraph, codeBlock, ACCOUNT_LOGO_URL } from '../../utils/emailTemplate.js';
 import prisma from '../../config/prisma.js';
 import { assertSelectableBusinessType, assertSelectableSubTypes } from '../categories/categoryRules.js';
 import { randomInt } from 'crypto';
@@ -69,6 +69,7 @@ class AuthService {
     // Send email using Resend
     const subject = 'Verify your email - Elevata';
     const html = renderEmail({
+      logoUrl: ACCOUNT_LOGO_URL,
       eyebrow: 'Account verification',
       title: 'Verify your email address',
       preheader: `Your Elevata verification code is ${code}`,
@@ -316,6 +317,7 @@ class AuthService {
     // Send email using Resend
     const subject = 'Reset your password - Elevata';
     const html = renderEmail({
+      logoUrl: ACCOUNT_LOGO_URL,
       eyebrow: 'Account security',
       title: 'Reset your password',
       preheader: `Your Elevata password reset code is ${code}`,

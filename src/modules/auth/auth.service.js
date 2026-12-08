@@ -4,8 +4,9 @@ import { hashPassword, comparePassword } from '../../utils/hash.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
 import { AppError } from '../../utils/errors.js';
 import { sendEmail } from '../../utils/resend.js';
+import { renderEmail, paragraph, codeBlock, ACCOUNT_LOGO_URL } from '../../utils/emailTemplate.js';
 import prisma from '../../config/prisma.js';
-import { assertSelectableBusinessType, assertSelectableSubType } from '../categories/categoryRules.js';
+import { assertSelectableBusinessType, assertSelectableSubTypes } from '../categories/categoryRules.js';
 import { randomInt } from 'crypto';
 
 /** Wrong guesses allowed before an emailed code is thrown away. */
@@ -67,51 +68,17 @@ class AuthService {
 
     // Send email using Resend
     const subject = 'Verify your email - Elevata';
-    const html = `
-      <div style="background-color: #f8fafc; padding: 40px 10px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
-        <div style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 24px; padding: 40px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.02), 0 8px 10px -6px rgba(0, 0, 0, 0.02);">
-          <!-- Logo -->
-          <div style="text-align: center; margin-bottom: 30px;">
-            <img src="https://res.cloudinary.com/vamxvage/image/upload/v1786182605/elevata_logo_new_nrtjnj.png" alt="Elevata Logo" style="height: 48px; width: 48px; display: inline-block; vertical-align: middle; margin-right: 10px;" />
-            <span style="font-size: 24px; font-weight: 800; color: #0f74e7; letter-spacing: -0.03em; vertical-align: middle;">Elevata</span>
-          </div>
-          
-          <!-- Title -->
-          <h1 style="font-size: 22px; font-weight: 800; color: #1e293b; text-align: center; margin: 0 0 12px 0; letter-spacing: -0.02em;">Verify your email address</h1>
-          
-          <p style="font-size: 15px; color: #64748b; line-height: 1.6; text-align: center; margin: 0 0 32px 0;">
-            Thank you for choosing Elevata. Enter the verification code below in your registration window to activate your account.
-          </p>
-          
-          <!-- Code Box -->
-          <div style="background: linear-gradient(135deg, #f0f6ff 0%, #e5f0ff 100%); border: 1px solid #bfdbfe; border-radius: 16px; padding: 24px 20px; text-align: center; margin: 0 0 32px 0;">
-            <div style="font-size: 12px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 8px;">Your Verification Code</div>
-            <div style="font-size: 36px; font-weight: 800; color: #0f74e7; letter-spacing: 8px; font-family: 'SF Pro Mono', Menlo, Monaco, Consolas, monospace; display: inline-block; padding-left: 8px;">
-              ${code}
-            </div>
-          </div>
-          
-          <!-- Warning -->
-          <p style="font-size: 13px; color: #94a3b8; line-height: 1.5; text-align: center; margin: 0 0 40px 0;">
-            This code is active for <strong>10 minutes</strong>. If you did not initiate this request, you can safely disregard this message.
-          </p>
-          
-          <!-- Divider -->
-          <div style="height: 1px; background-color: #f1f5f9; margin-bottom: 24px;"></div>
-          
-          <!-- Footer -->
-          <div style="text-align: center;">
-            <p style="font-size: 12px; color: #94a3b8; margin: 0 0 8px 0; line-height: 1.4;">
-              Need help? Contact our support team at <a href="mailto:info@voltaleltd.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">info@voltaleltd.com</a>
-            </p>
-            <p style="font-size: 11px; color: #cbd5e1; margin: 0;">
-              &copy; 2026 Elevata. All rights reserved.<br />
-              Kigali, Rwanda
-            </p>
-          </div>
-        </div>
-      </div>
-    `;
+    const html = renderEmail({
+      logoUrl: ACCOUNT_LOGO_URL,
+      eyebrow: 'Account verification',
+      title: 'Verify your email address',
+      preheader: `Your Elevata verification code is ${code}`,
+      content: [
+        paragraph('Thank you for choosing Elevata. Enter the code below in your registration window to activate your account.'),
+        codeBlock('Your verification code', code),
+        paragraph('This code expires in <strong style="color:#0f172a;">10 minutes</strong>. If you did not request it, you can safely ignore this email.', { muted: true, size: 13 }),
+      ].join(''),
+    });
 
     try {
       await sendEmail({ to: email, subject, html });
@@ -194,12 +161,18 @@ class AuthService {
       // Business type must be a built-in default or a category an admin has created.
       const requestedType = String(data.businessType || '').trim();
       await assertSelectableBusinessType(requestedType);
-      const businessSubType = await assertSelectableSubType(requestedType, data.businessSubType);
+      // Multi-select list; older clients still send a single businessSubType.
+      const businessSubTypes = await assertSelectableSubTypes(
+        requestedType,
+        data.businessSubTypes ?? (data.businessSubType ? [data.businessSubType] : [])
+      );
+      const businessSubType = businessSubTypes[0] || null;
       const businessData = {
         businessName: data.businessName,
         ownerName: data.ownerName,
         businessType: data.businessType,
         businessSubType,
+        businessSubTypes,
         province: data.province,
         district: data.district,
         sector: data.sector,
@@ -343,51 +316,17 @@ class AuthService {
 
     // Send email using Resend
     const subject = 'Reset your password - Elevata';
-    const html = `
-      <div style="background-color: #f8fafc; padding: 40px 10px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
-        <div style="max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 24px; padding: 40px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.02), 0 8px 10px -6px rgba(0, 0, 0, 0.02);">
-          <!-- Logo Branding -->
-          <div style="text-align: center; margin-bottom: 30px;">
-            <img src="https://res.cloudinary.com/vamxvage/image/upload/v1786182605/elevata_logo_new_nrtjnj.png" alt="Elevata Logo" style="height: 48px; width: 48px; display: inline-block; vertical-align: middle; margin-right: 10px;" />
-            <span style="font-size: 24px; font-weight: 800; color: #0f74e7; letter-spacing: -0.03em; vertical-align: middle;">Elevata</span>
-          </div>
-          
-          <!-- Title -->
-          <h1 style="font-size: 22px; font-weight: 800; color: #1e293b; text-align: center; margin: 0 0 12px 0; letter-spacing: -0.02em;">Reset your password</h1>
-          
-          <p style="font-size: 15px; color: #64748b; line-height: 1.6; text-align: center; margin: 0 0 32px 0;">
-            We received a request to reset your password. Use the verification code below to complete the reset process.
-          </p>
-          
-          <!-- Code Box -->
-          <div style="background: linear-gradient(135deg, #f0f6ff 0%, #e5f0ff 100%); border: 1px solid #bfdbfe; border-radius: 16px; padding: 24px 20px; text-align: center; margin: 0 0 32px 0;">
-            <div style="font-size: 12px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 8px;">Your Password Reset Code</div>
-            <div style="font-size: 36px; font-weight: 800; color: #0f74e7; letter-spacing: 8px; font-family: 'SF Pro Mono', Menlo, Monaco, Consolas, monospace; display: inline-block; padding-left: 8px;">
-              ${code}
-            </div>
-          </div>
-          
-          <!-- Warning -->
-          <p style="font-size: 13px; color: #94a3b8; line-height: 1.5; text-align: center; margin: 0 0 40px 0;">
-            This code is active for <strong>10 minutes</strong>. If you did not request a password reset, you can safely ignore this email.
-          </p>
-          
-          <!-- Divider -->
-          <div style="height: 1px; background-color: #f1f5f9; margin-bottom: 24px;"></div>
-          
-          <!-- Footer -->
-          <div style="text-align: center;">
-            <p style="font-size: 12px; color: #94a3b8; margin: 0 0 8px 0; line-height: 1.4;">
-              Need help? Contact our support team at <a href="mailto:info@voltaleltd.com" style="color: #0f74e7; text-decoration: none; font-weight: 600;">info@voltaleltd.com</a>
-            </p>
-            <p style="font-size: 11px; color: #cbd5e1; margin: 0;">
-              &copy; 2026 Elevata. All rights reserved.<br />
-              Kigali, Rwanda
-            </p>
-          </div>
-        </div>
-      </div>
-    `;
+    const html = renderEmail({
+      logoUrl: ACCOUNT_LOGO_URL,
+      eyebrow: 'Account security',
+      title: 'Reset your password',
+      preheader: `Your Elevata password reset code is ${code}`,
+      content: [
+        paragraph('We received a request to reset the password for your Elevata account. Use the code below to complete the reset.'),
+        codeBlock('Your password reset code', code),
+        paragraph('This code expires in <strong style="color:#0f172a;">10 minutes</strong>. If you did not request a password reset, you can safely ignore this email &mdash; your password will not change.', { muted: true, size: 13 }),
+      ].join(''),
+    });
 
     try {
       await sendEmail({ to: user.email, subject, html });

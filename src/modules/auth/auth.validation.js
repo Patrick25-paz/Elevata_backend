@@ -85,6 +85,8 @@ const smeSchema = baseRegisterSchema.extend({
   businessType: z.string().trim().min(2, 'Business type is required').max(120),
   // Optional sub-type key within the sector group (e.g. "car_rental"); checked in auth.service.
   businessSubType: z.string().trim().max(60).optional().nullable(),
+  // Every sub-type the business does (multi-select); the first one is the main businessSubType.
+  businessSubTypes: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   province: z.string().trim().min(1, 'Province is required'),
   district: z.string().trim().min(1, 'District is required'),
   sector: z.string().trim().min(1, 'Sector is required'),

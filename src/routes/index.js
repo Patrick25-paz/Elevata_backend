@@ -13,6 +13,7 @@ import financialDemoRouter from '../modules/financial-services/financialDemo.rou
 import projectRouter from '../modules/projects/project.routes.js';
 import userController from '../modules/users/user.controller.js';
 import businessController from '../modules/business/business.controller.js';
+import analyticsController from '../modules/analytics/analytics.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { authorize } from '../middleware/authorize.js';
 import { successResponse } from '../utils/response.js';
@@ -59,6 +60,9 @@ router.get('/admin/dashboard', authenticate, authorize('ADMIN'), (req, res) => {
     }
   });
 });
+
+// Admin platform analytics: usage, SME & institution rankings, opportunities, applications
+router.get('/admin/analytics', authenticate, authorize('ADMIN'), analyticsController.getPlatformAnalytics);
 
 // Admin User Management endpoints
 router.get('/admin/users', authenticate, authorize('ADMIN'), userController.getAllUsers);

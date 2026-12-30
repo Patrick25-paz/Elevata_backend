@@ -144,10 +144,10 @@ class ProductService {
   }
 
   /**
-   * Delete stock intake record
+   * Delete stock intake record and take its quantities back out of stock
    */
   async deleteStockIntake(userId, id) {
-    await this.assertOwned(userId, await prisma.inventoryTransaction.findUnique({ where: { id } }), 'Stock intake record not found');
+    await this.assertOwned(userId, await productRepository.findStockIntakeById(id), 'Stock intake record not found');
     return productRepository.deleteStockIntake(id);
   }
 }

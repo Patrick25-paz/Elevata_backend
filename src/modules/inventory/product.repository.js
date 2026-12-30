@@ -153,12 +153,44 @@ class ProductRepository {
       orderBy: { createdAt: 'desc' }
     });
   }
+
   /**
-   * Delete a stock intake transaction
+   * Find a stock intake transaction by ID
+   */
+  async findStockIntakeById(id) {
+    return prisma.inventoryTransaction.findUnique({ where: { id } });
+  }
+
+  /**
+   * Delete a stock intake transaction and take its quantities back out of stock.
+   * Stock never goes below zero (some of the units may already be sold).
    */
   async deleteStockIntake(id) {
-    return prisma.inventoryTransaction.delete({
-      where: { id }
+    return prisma.$transaction(async (tx) => {
+      // Deleting first means a repeated request fails here instead of reducing stock twice.
+      const intake = await tx.inventoryTransaction.delete({
+        where: { id },
+        include: { items: true }
+      });
+
+      for (const item of intake.items) {
+        if (!item.productId) continue;
+        const prod = await tx.product.findUnique({ where: { id: item.productId } });
+        // Only adjust stock of this business's own products.
+        if (!prod || prod.businessId !== intake.businessId) continue;
+
+        const newQty = Math.max(0, Number(prod.stockQuantity) - (Number(item.quantity) || 0));
+        let status = 'In Stock';
+        if (newQty <= 0) status = 'Out of Stock';
+        else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
+
+        await tx.product.update({
+          where: { id: prod.id },
+          data: { stockQuantity: newQty, status }
+        });
+      }
+
+      return intake;
     });
   }
 }

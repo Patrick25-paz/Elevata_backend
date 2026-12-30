@@ -1,5 +1,6 @@
 import saleRepository from './sale.repository.js';
 import businessService from '../business/business.service.js';
+import categoryService from '../categories/category.service.js';
 import { AppError } from '../../utils/errors.js';
 
 const LINE_TYPES = ['labour', 'part', 'other'];
@@ -68,7 +69,7 @@ class SaleService {
    * Record new sale with snapshot line items and stock decrement
    */
   async recordSale(userId, payload) {
-    const businessId = await this.getBusinessId(userId);
+    const business = await businessService.getBusinessByUserId(userId);
     const { customer, items } = payload;
 
     if (!customer || customer.trim() === '') {
@@ -88,15 +89,18 @@ class SaleService {
       throw new AppError('Please specify valid products with positive quantity and unit price', 400);
     }
 
-    return saleRepository.createSale(businessId, {
+    // Service businesses do not keep stock, so their sales are never refused for lack of it.
+    const { template } = await categoryService.getTemplateFor(business.businessType, business.businessSubType);
+
+    return saleRepository.createSale(business.id, {
       ...payload,
       details: cleanSaleDetails(payload.details),
       items: validItems.map((item) => ({ ...item, details: cleanItemDetails(item.details) }))
-    });
+    }, { tracksStock: template.tracksStock !== false });
   }
 
   /**
-   * Delete sale record
+   * Delete sale record and put its items back in stock
    */
   async deleteSale(userId, id) {
     await this.getSaleById(userId, id);

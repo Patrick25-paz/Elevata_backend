@@ -256,7 +256,7 @@ model Product {
   description   String?   @db.Text
   unit          String    @default("pcs") // e.g. "kgs", "meters", "m²", "l", "dozen", "pcs", "box", "bag", "tons"
   unitPrice     Float     @default(0) // Selling price per unit
-  costPrice     Float?    @default(0) // Cost price per unit
+  costPrice     Float?    @default(0) // Average cost of the units in stock (see StockBatch)
   stockQuantity Float     @default(0) // Available quantity in specified unit
   reorderLevel  Float?    @default(5)
   category      String?   @default("General")
@@ -264,6 +264,24 @@ model Product {
   status        String    @default("In Stock") // "In Stock", "Low Stock", "Out of Stock", "Overstock"
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  batches       StockBatch[]
+}
+
+/// Units received together at one cost. Sales use up the oldest batch first (modules/inventory/stockBatches.js).
+model StockBatch {
+  id         String   @id @default(uuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchaseId String? // InventoryTransaction it came from
+  source     String // "opening", "purchase", "adjustment", "return"
+  unitCost   Float    @default(0) // 0 = unknown
+  quantity   Float // Units received
+  remaining  Float // Units not sold yet
+  receivedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([productId])
+  @@index([purchaseId])
 }
 
 model SaleTransaction {
@@ -294,6 +312,8 @@ model SaleTransactionItem {
   unitPrice   Float           @default(0) // Copied snapshot
   total       Float           @default(0)
   details     Json? // e.g. { lineType: "labour" | "part" | "other" } on a job card
+  costTotal   Float? // What the sold units cost; null when unknown
+  costBatches Json? // Batches the units came from: [{ batchId, quantity, unitCost }]
   createdAt   DateTime        @default(now())
 }
 

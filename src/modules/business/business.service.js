@@ -72,14 +72,16 @@ class BusinessService {
         costByName.set(String(product.name || '').trim().toLowerCase(), cost);
       }
     });
-    const unitCost = (item) => costById.get(item.productId) || costByName.get(String(item.productName || '').trim().toLowerCase()) || 0;
+    const currentCost = (item) => costById.get(item.productId) || costByName.get(String(item.productName || '').trim().toLowerCase()) || 0;
+    // Sales keep what their units cost; older lines without it use the product's current cost.
+    const lineCost = (item) => (item.costTotal > 0 ? item.costTotal : currentCost(item) * Number(item.quantity || 0));
 
     business.sales.forEach((sale) => {
       if (sale.paymentStatus === 'Cancelled') return;
       const bucket = bucketFor(sale.createdAt);
       bucket.revenue += sale.totalAmount;
-      // Cost of goods sold = units sold x cost price (stock purchases are inventory, not expenses).
-      bucket.expenses += (sale.items || []).reduce((sum, item) => sum + unitCost(item) * Number(item.quantity || 0), 0);
+      // Cost of goods sold = what the units sold cost (stock purchases are inventory, not expenses).
+      bucket.expenses += (sale.items || []).reduce((sum, item) => sum + lineCost(item), 0);
       if (isSettled(sale.paymentStatus, sale.paymentMethod)) bucket.inflow += sale.totalAmount;
     });
     business.stockIntakes.forEach((intake) => {

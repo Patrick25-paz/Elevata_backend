@@ -95,7 +95,7 @@ class SaleService {
     return saleRepository.createSale(business.id, {
       ...payload,
       details: cleanSaleDetails(payload.details),
-      items: validItems.map((item) => ({ ...item, details: cleanItemDetails(item.details) }))
+      items: validItems.map(({ costTotal, costBatches, ...item }) => ({ ...item, details: cleanItemDetails(item.details) }))
     }, { tracksStock: template.tracksStock !== false });
   }
 

@@ -1,14 +1,20 @@
 import prisma from '../../config/prisma.js';
 import { AppError } from '../../utils/errors.js';
+import {
+  BATCH_TRANSACTION,
+  ROUNDING,
+  costOf,
+  openBatches,
+  returnToBatches,
+  saveStock,
+  takeFromBatches
+} from '../inventory/stockBatches.js';
 
 /** Units of things that are done or prepared on demand, so they are never counted in stock. */
 const UNSTOCKED_UNITS = new Set([
   'service', 'session', 'job', 'hour', 'day', 'week', 'month', 'event', 'trip', 'km', 'seat', 'parcel',
   'room-night', 'plate', 'transaction', 'deal', 'stage', 'lump sum'
 ]);
-
-/** Decimal leftovers smaller than this count as zero (e.g. 0.3 - 0.1 - 0.2). */
-const ROUNDING = 1e-6;
 
 class SaleRepository {
   /**
@@ -35,7 +41,8 @@ class SaleRepository {
   }
 
   /**
-   * Reduce stock for each line linked to one of this business's products.
+   * Reduce stock for each line linked to one of this business's products, oldest batch first,
+   * and keep what those units cost on the line (`costTotal`, `costBatches`).
    * A line larger than the available stock is refused, unless it is not a stocked
    * item (service businesses, labour, or units such as "session"); those stop at zero.
    * When less than the sold quantity was taken, the line keeps `stockTaken` so that
@@ -46,35 +53,33 @@ class SaleRepository {
     const result = [];
     for (const item of items) {
       const quantity = Number(item.quantity) || 0;
-      const prod = item.productId ? await tx.product.findUnique({ where: { id: item.productId } }) : null;
       // Only adjust stock of this business's own products.
-      if (!prod || prod.businessId !== businessId) {
+      const stock = item.productId ? await openBatches(tx, item.productId, businessId) : null;
+      if (!stock) {
         result.push(item);
         continue;
       }
 
-      // Decrement first: the row stays locked, so two sales at once cannot both take the last units.
-      const updated = await tx.product.update({
-        where: { id: prod.id },
-        data: { stockQuantity: { decrement: quantity } }
-      });
-      const left = Number(updated.stockQuantity);
-      const isStocked =
-        tracksStock && item.details?.lineType !== 'labour' && !UNSTOCKED_UNITS.has(String(prod.unit || '').toLowerCase());
-      if (isStocked && left < -ROUNDING) {
-        const available = Math.max(0, Math.round((left + quantity + (takenBefore.get(prod.id) || 0)) * 100) / 100);
-        throw new AppError(`Not enough stock: only ${available} ${prod.unit} of ${prod.name} available.`, 409);
+      const { product, batches } = stock;
+      const held = batches.reduce((sum, batch) => sum + batch.remaining, 0);
+      const isLabour = item.details?.lineType === 'labour';
+      const isStocked = tracksStock && !isLabour && !UNSTOCKED_UNITS.has(String(product.unit || '').toLowerCase());
+      if (isStocked && quantity > held + ROUNDING) {
+        const available = Math.round((held + (takenBefore.get(product.id) || 0)) * 100) / 100;
+        throw new AppError(`Not enough stock: only ${available} ${product.unit} of ${product.name} available.`, 409);
       }
 
-      const newQty = left < ROUNDING ? 0 : left;
-      let status = 'In Stock';
-      if (newQty <= 0) status = 'Out of Stock';
-      else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
-      await tx.product.update({ where: { id: prod.id }, data: { stockQuantity: newQty, status } });
+      const used = await takeFromBatches(tx, batches, quantity);
+      await saveStock(tx, product, batches);
 
-      takenBefore.set(prod.id, (takenBefore.get(prod.id) || 0) + quantity);
-      const taken = left < -ROUNDING ? Math.max(0, left + quantity) : quantity;
-      result.push(taken === quantity ? item : { ...item, details: { ...(item.details || {}), stockTaken: taken } });
+      takenBefore.set(product.id, (takenBefore.get(product.id) || 0) + quantity);
+      const taken = quantity > held + ROUNDING ? held : quantity;
+      result.push({
+        ...item,
+        ...(taken === quantity ? {} : { details: { ...(item.details || {}), stockTaken: taken } }),
+        costTotal: isLabour ? null : costOf(used, quantity),
+        costBatches: used.length ? used : undefined
+      });
     }
     return result;
   }
@@ -115,7 +120,9 @@ class SaleRepository {
               quantity: Number(item.quantity) || 1,
               unitPrice: Number(item.unitPrice || item.price) || 0,
               total: (Number(item.quantity) || 1) * (Number(item.unitPrice || item.price) || 0),
-              details: item.details || undefined
+              details: item.details || undefined,
+              costTotal: item.costTotal ?? null,
+              costBatches: item.costBatches
             }))
           }
         },
@@ -123,7 +130,7 @@ class SaleRepository {
       });
 
       return sale;
-    });
+    }, BATCH_TRANSACTION);
   }
 
   /**
@@ -131,7 +138,14 @@ class SaleRepository {
    */
   async deleteSale(id) {
     return prisma.$transaction(async (tx) => {
-      // Deleting first means a repeated request fails here instead of adding stock twice.
+      // Batches are opened while the sale still exists, so that its units count as sold stock.
+      const lines = await tx.saleTransactionItem.findMany({
+        where: { saleId: id, productId: { not: null } },
+        select: { productId: true, sale: { select: { businessId: true } } }
+      });
+      for (const line of lines) await openBatches(tx, line.productId, line.sale.businessId);
+
+      // Deleting before the stock changes means a repeated request fails here instead of adding stock twice.
       const sale = await tx.saleTransaction.delete({
         where: { id },
         include: { items: true }
@@ -139,23 +153,15 @@ class SaleRepository {
 
       for (const item of sale.items) {
         if (!item.productId) continue;
-        const prod = await tx.product.findUnique({ where: { id: item.productId } });
         // Only adjust stock of this business's own products.
-        if (!prod || prod.businessId !== sale.businessId) continue;
-
-        const newQty = Number(prod.stockQuantity) + (Number(item.details?.stockTaken ?? item.quantity) || 0);
-        let status = 'In Stock';
-        if (newQty <= 0) status = 'Out of Stock';
-        else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
-
-        await tx.product.update({
-          where: { id: prod.id },
-          data: { stockQuantity: newQty, status }
-        });
+        const stock = await openBatches(tx, item.productId, sale.businessId);
+        if (!stock) continue;
+        await returnToBatches(tx, stock.product, stock.batches, Number(item.details?.stockTaken ?? item.quantity) || 0, item);
+        await saveStock(tx, stock.product, stock.batches);
       }
 
       return sale;
-    });
+    }, BATCH_TRANSACTION);
   }
 }
 

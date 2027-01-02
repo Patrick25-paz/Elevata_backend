@@ -37,7 +37,7 @@ class ProductService {
    */
   async getProductById(userId, id) {
     const product = await productRepository.findById(id);
-    return this.assertOwned(userId, product, 'Product not found');
+    return productRepository.findEditable(await this.assertOwned(userId, product, 'Product not found'));
   }
 
   /**
@@ -88,34 +88,45 @@ class ProductService {
   async updateProduct(userId, id, data) {
     const existing = await this.assertOwned(userId, await productRepository.findById(id), 'Product not found');
 
-    const qty = data.stockQuantity !== undefined ? Number(data.stockQuantity) : existing.stockQuantity;
-    const reorder = data.reorderLevel !== undefined ? Number(data.reorderLevel) : (existing.reorderLevel || 5);
-    let status = 'In Stock';
-    if (qty <= 0) status = 'Out of Stock';
-    else if (qty <= reorder) status = 'Low Stock';
+    const number = (value, label) => {
+      const parsed = Number(value);
+      if (!Number.isFinite(parsed) || parsed < 0) throw new AppError(`${label} must be zero or more`, 400);
+      return parsed;
+    };
+
+    // Stock comes from creation, purchases and sales; only what was entered at creation can be corrected.
+    if ((data.stockQuantity !== undefined || data.costPrice !== undefined) && !data.opening && !data.addedCost) {
+      throw new AppError('Stock and cost cannot be changed directly. Refresh the page and edit the product in Business stock.', 400);
+    }
 
     const updatePayload = {
       ...(data.name && { name: data.name.trim() }),
       ...(data.description !== undefined && { description: data.description?.trim() || null }),
       ...(data.unit && { unit: data.unit }),
       ...(data.unitPrice !== undefined && { unitPrice: Number(data.unitPrice) }),
-      ...(data.costPrice !== undefined && { costPrice: Number(data.costPrice) }),
-      ...(data.stockQuantity !== undefined && { stockQuantity: qty }),
-      ...(data.reorderLevel !== undefined && { reorderLevel: reorder }),
+      ...(data.reorderLevel !== undefined && { reorderLevel: Number(data.reorderLevel) }),
       ...(data.category && { category: data.category.trim() }),
-      ...(data.sku !== undefined && { sku: data.sku?.trim() || null }),
-      status
+      ...(data.sku !== undefined && { sku: data.sku?.trim() || null })
+    };
+    const addedCost = data.addedCost && {
+      amount: number(data.addedCost.amount, 'Added cost'),
+      purchaseId: data.addedCost.purchaseId ? String(data.addedCost.purchaseId) : null
     };
 
-    return productRepository.update(id, updatePayload);
+    const opening = data.opening && {
+      ...(data.opening.quantity !== undefined && { quantity: number(data.opening.quantity, 'Quantity') }),
+      ...(data.opening.cost !== undefined && { cost: number(data.opening.cost, 'Cost') })
+    };
+
+    return productRepository.update(existing, updatePayload, { opening, addedCost });
   }
 
   /**
    * Delete product
    */
   async deleteProduct(userId, id) {
-    await this.assertOwned(userId, await productRepository.findById(id), 'Product not found');
-    return productRepository.delete(id);
+    const product = await this.assertOwned(userId, await productRepository.findById(id), 'Product not found');
+    return productRepository.delete(product);
   }
 
   /**

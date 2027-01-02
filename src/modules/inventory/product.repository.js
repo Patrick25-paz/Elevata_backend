@@ -1,4 +1,32 @@
 import prisma from '../../config/prisma.js';
+import { AppError } from '../../utils/errors.js';
+import {
+  BATCH_TRANSACTION,
+  addBatch,
+  addCostToBatches,
+  editOpeningStock,
+  openBatches,
+  openingStock,
+  removePurchase,
+  saveStock
+} from './stockBatches.js';
+
+/** True when the product was ever purchased or sold; lines typed without picking the product count by name. */
+const hasHistory = async (tx, product) => {
+  const sameProduct = {
+    OR: [{ productId: product.id }, { productId: null, productName: { equals: product.name, mode: 'insensitive' } }]
+  };
+  const purchase = await tx.inventoryTransactionItem.findFirst({
+    where: { ...sameProduct, transaction: { businessId: product.businessId } },
+    select: { id: true }
+  });
+  if (purchase) return true;
+  const sale = await tx.saleTransactionItem.findFirst({
+    where: { ...sameProduct, sale: { businessId: product.businessId } },
+    select: { id: true }
+  });
+  return Boolean(sale);
+};
 
 class ProductRepository {
   /**
@@ -30,43 +58,44 @@ class ProductRepository {
   }
 
   /**
-   * Update an existing product
+   * A product with what can still be changed: the stock entered when it was created
+   * (`opening`), and whether it has purchases or sales (`hasHistory`).
    */
-  async update(id, data) {
-    return prisma.product.update({
-      where: { id },
-      data
-    });
+  async findEditable(existing) {
+    return prisma.$transaction(async (tx) => {
+      const { product, batches } = await openBatches(tx, existing.id, existing.businessId);
+      const { quantity, sold, cost, costLocked } = await openingStock(tx, product, batches);
+      return { ...product, opening: { quantity, sold, cost, costLocked }, hasHistory: await hasHistory(tx, product) };
+    }, BATCH_TRANSACTION);
   }
 
   /**
-   * Delete a product
+   * Update an existing product. `opening` ({ quantity, cost }) corrects the stock entered at creation;
+   * `addedCost` ({ amount, purchaseId }) adds a bring-in cost to the units left from a purchase.
    */
-  async delete(id) {
-    return prisma.product.delete({
-      where: { id }
-    });
-  }
-
-  /**
-   * Adjust stock quantity of a product
-   */
-  async adjustStock(id, quantityChange) {
-    const product = await prisma.product.findUnique({ where: { id } });
-    if (!product) return null;
-
-    const newQuantity = Math.max(0, Number(product.stockQuantity) + Number(quantityChange));
-    let status = 'In Stock';
-    if (newQuantity <= 0) status = 'Out of Stock';
-    else if (newQuantity <= (product.reorderLevel || 5)) status = 'Low Stock';
-
-    return prisma.product.update({
-      where: { id },
-      data: {
-        stockQuantity: newQuantity,
-        status
+  async update(existing, data, { opening, addedCost } = {}) {
+    return prisma.$transaction(async (tx) => {
+      const { product, batches } = await openBatches(tx, existing.id, existing.businessId);
+      if (data.unit && data.unit !== product.unit && (await hasHistory(tx, product))) {
+        throw new AppError('The unit cannot be changed: this product already has purchases or sales.', 409);
       }
-    });
+      const costChanged = opening ? await editOpeningStock(tx, product, batches, opening) : false;
+      if (addedCost) await addCostToBatches(tx, batches, addedCost.amount, addedCost.purchaseId);
+      return saveStock(tx, costChanged ? { ...product, costPrice: opening.cost } : product, batches, data);
+    }, BATCH_TRANSACTION);
+  }
+
+  /**
+   * Delete a product that was never purchased or sold
+   */
+  async delete(existing) {
+    return prisma.$transaction(async (tx) => {
+      const { product } = await openBatches(tx, existing.id, existing.businessId);
+      if (await hasHistory(tx, product)) {
+        throw new AppError(`"${product.name}" cannot be deleted because it has purchases or sales.`, 409);
+      }
+      return tx.product.delete({ where: { id: product.id } });
+    }, BATCH_TRANSACTION);
   }
 
   /**
@@ -101,46 +130,26 @@ class ProductRepository {
         include: { items: true }
       });
 
-      // 2. Increment stock quantity for existing products or create if new
+      // 2. Each purchased product gets a new batch at its purchase price
       for (const item of items) {
-        if (item.productId) {
-          const prod = await tx.product.findUnique({ where: { id: item.productId } });
-          // Only adjust stock of this business's own products.
-          if (prod && prod.businessId === businessId) {
-            const addedQty = Number(item.quantity) || 0;
-            const newQty = Number(prod.stockQuantity) + addedQty;
-            let status = 'In Stock';
-            if (newQty <= 0) status = 'Out of Stock';
-            else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
-
-            // Weighted average cost: blend the stock already held (at its current cost,
-            // which may include landed costs such as transport) with the new units at
-            // their purchase price, instead of overwriting with the latest price.
-            const unitPrice = Number(item.unitPrice) || 0;
-            const heldQty = Math.max(0, Number(prod.stockQuantity) || 0);
-            const heldCost = Number(prod.costPrice) || 0;
-            let costPrice = prod.costPrice;
-            if (unitPrice > 0) {
-              costPrice =
-                heldQty > 0 && heldCost > 0 && heldQty + addedQty > 0
-                  ? Math.round((heldQty * heldCost + addedQty * unitPrice) / (heldQty + addedQty))
-                  : unitPrice;
-            }
-
-            await tx.product.update({
-              where: { id: prod.id },
-              data: {
-                stockQuantity: newQty,
-                costPrice,
-                status
-              }
-            });
-          }
-        }
+        const quantity = Number(item.quantity) || 0;
+        if (!item.productId || quantity <= 0) continue;
+        // Only adjust stock of this business's own products.
+        const stock = await openBatches(tx, item.productId, businessId);
+        if (!stock) continue;
+        await addBatch(tx, stock.batches, {
+          productId: item.productId,
+          purchaseId: transaction.id,
+          quantity,
+          unitCost: item.unitPrice,
+          source: 'purchase',
+          receivedAt: date
+        });
+        await saveStock(tx, stock.product, stock.batches);
       }
 
       return transaction;
-    });
+    }, BATCH_TRANSACTION);
   }
 
   /**
@@ -175,23 +184,16 @@ class ProductRepository {
 
       for (const item of intake.items) {
         if (!item.productId) continue;
-        const prod = await tx.product.findUnique({ where: { id: item.productId } });
         // Only adjust stock of this business's own products.
-        if (!prod || prod.businessId !== intake.businessId) continue;
-
-        const newQty = Math.max(0, Number(prod.stockQuantity) - (Number(item.quantity) || 0));
-        let status = 'In Stock';
-        if (newQty <= 0) status = 'Out of Stock';
-        else if (newQty <= (prod.reorderLevel || 5)) status = 'Low Stock';
-
-        await tx.product.update({
-          where: { id: prod.id },
-          data: { stockQuantity: newQty, status }
-        });
+        const stock = await openBatches(tx, item.productId, intake.businessId);
+        if (!stock) continue;
+        await removePurchase(tx, stock.batches, intake.id, Number(item.quantity) || 0);
+        await saveStock(tx, stock.product, stock.batches);
       }
+      await tx.stockBatch.deleteMany({ where: { purchaseId: intake.id } });
 
       return intake;
-    });
+    }, BATCH_TRANSACTION);
   }
 }
 
